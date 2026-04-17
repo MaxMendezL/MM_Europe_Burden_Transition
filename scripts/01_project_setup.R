@@ -8,7 +8,7 @@
 required_packages <- c(
   "tidyverse",
   "here",
-  "janitor",
+  "janitor", 
   "fs",
   "writexl",
   "ggrepel",
