@@ -1,14 +1,9 @@
 
-# ============================================================
-# Multiple myeloma burden in Europe
-# Script 01 of 06: project setup, folders, helper functions,
-# and country / region dictionary
-#
-# Run this script once from the project root, or let the other
-# numbered scripts source it automatically.
+# The Shifting burden of MM in Europe
+#01. Project setup
 # ============================================================
 
-options(stringsAsFactors = FALSE, scipen = 999)
+#options(stringsAsFactors = FALSE, scipen = 999)
 
 required_packages <- c(
   "tidyverse",
@@ -66,7 +61,7 @@ safe_numeric <- function(x) {
 
 standardise_country_names <- function(x) {
   x_std <- stringr::str_squish(as.character(x))
-
+  
   dplyr::case_when(
     x_std %in% c("Czechia") ~ "Czech Republic",
     x_std %in% c("Republic of Moldova") ~ "Moldova",
@@ -83,7 +78,7 @@ standardise_country_names <- function(x) {
 
 standardise_sex <- function(x) {
   x_std <- stringr::str_to_lower(stringr::str_squish(as.character(x)))
-
+  
   dplyr::case_when(
     x_std %in% c("both", "both sexes", "all", "all sexes") ~ "Both",
     x_std %in% c("male", "males", "men") ~ "Male",
@@ -94,7 +89,7 @@ standardise_sex <- function(x) {
 
 standardise_age_group <- function(x) {
   x_std <- stringr::str_to_lower(stringr::str_squish(as.character(x)))
-
+  
   dplyr::case_when(
     x_std %in% c("age-standardized", "age standardized", "age-standardised", "age standardised") ~
       "Age-standardized",
@@ -131,7 +126,7 @@ assert_unique_keys <- function(data, keys, data_name = "dataset") {
     dplyr::group_by(dplyr::across(dplyr::all_of(keys))) %>%
     dplyr::summarise(n = dplyr::n(), .groups = "drop") %>%
     dplyr::filter(n > 1)
-
+  
   if (nrow(duplicate_rows) > 0) {
     readr::write_csv(
       duplicate_rows,
@@ -143,7 +138,7 @@ assert_unique_keys <- function(data, keys, data_name = "dataset") {
       call. = FALSE
     )
   }
-
+  
   invisible(TRUE)
 }
 
@@ -199,6 +194,7 @@ readr::write_csv(
 )
 
 
+#Functions for Plotting
 save_plot_pdf <- function(plot, filename, width, height) {
   ggplot2::ggsave(
     filename = here::here("outputs", "figures", filename),
