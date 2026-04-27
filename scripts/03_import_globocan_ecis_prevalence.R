@@ -194,6 +194,10 @@ ecis_prevalence_2020 <- tibble::tibble(
     prevalence_asr, population, source) %>%
   dplyr::arrange(region, country)
 
+
+if (nrow(globocan_2022) == 0) stop("globocan_clean has 0 rows", call. = FALSE)
+if (nrow(ecis_prevalence_2020) == 0) stop("ecis_prev_clean has 0 rows", call. = FALSE)
+
 readr::write_csv(globocan_2022, here::here("data_clean", "globocan_2022_mm_europe.csv"))
 readr::write_csv(ecis_prevalence_2020, here::here("data_clean", "ecis_prevalence_2020_mm_europe.csv"))
 

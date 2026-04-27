@@ -43,7 +43,9 @@ cause_colours <- c(
 
 # ------------------------------------------------------------
 # Restrict to both sexes and target diseases
-# Comparator file is all-ages / both-sexes contextual only
+# NOTE: comparator uses age-standardised, both-sexes estimates
+# and computes Europe-wide summaries as unweighted country means,
+# matching the method used in the main MM analysis (script 06).
 # ------------------------------------------------------------
 target_causes <- c(
   "Multiple myeloma",
@@ -55,29 +57,37 @@ df_controls_both <- df_controls %>%
   dplyr::filter(
     sex == "Both",
     cause %in% target_causes,
-    !is.na(region)
-  ) %>%
-  dplyr::distinct()
+    !is.na(region))
 
 message("Rows in comparator dataset: ", nrow(df_controls_both))
 message("Causes included: ", paste(sort(unique(df_controls_both$cause)), collapse = " | "))
-message("Age groups included: ", paste(sort(unique(df_controls_both$age_group)), collapse = " | "))
+if ("age_group" %in% names(df_controls_both)) {
+  message("Age groups included: ", paste(sort(unique(df_controls_both$age_group)), collapse = " | "))
+}
 
 # ------------------------------------------------------------
-# Europe-overall trends
+# Europe-overall trends: UNWEIGHTED COUNTRY MEAN
+# (same method as main analysis in script 06)
 # ------------------------------------------------------------
 europe_controls <- df_controls_both %>%
   dplyr::group_by(cause, year) %>%
   dplyr::summarise(
+    n_countries    = dplyr::n_distinct(iso3),
     incidence_rate = mean(incidence_rate, na.rm = TRUE),
-    deaths_rate = mean(deaths_rate, na.rm = TRUE),
-    yll_rate = mean(yll_rate, na.rm = TRUE),
-    yld_rate = mean(yld_rate, na.rm = TRUE),
-    dalys_rate = mean(dalys_rate, na.rm = TRUE),
+    deaths_rate    = mean(deaths_rate, na.rm = TRUE),
+    yll_rate       = mean(yll_rate, na.rm = TRUE),
+    yld_rate       = mean(yld_rate, na.rm = TRUE),
+    dalys_rate     = mean(dalys_rate, na.rm = TRUE),
     fatal_to_chronic_ratio = mean(fatal_to_chronic_ratio, na.rm = TRUE),
     yld_share_dalys = mean(yld_share_dalys, na.rm = TRUE),
     .groups = "drop"
   )
+
+message("Countries per cause-year (should match main analysis ~38):")
+europe_controls %>%
+  dplyr::filter(year %in% c(2000, 2022)) %>%
+  dplyr::select(cause, year, n_countries) %>%
+  print()
 
 # ------------------------------------------------------------
 # Summary table
