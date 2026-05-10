@@ -1,6 +1,6 @@
 # The Shifting burden of MM in Europe
 # 01. Project setup
-# ============================================================
+# --------------------------------------------------
 
 options(stringsAsFactors = FALSE, scipen = 999)
 
@@ -224,9 +224,9 @@ readr::write_csv(
 
 
 
-# ============================================================
+# --------------------------------------------------
 # MM Europe figure style guide
-# ============================================================
+# --------------------------------------------------
 
 theme_mm_editorial <- function(base_size = 10, base_family = "sans") {
   ggplot2::theme_minimal(base_size = base_size, base_family = base_family) +
@@ -319,7 +319,7 @@ scale_fill_change_map <- function(...) {
 }
 
 # ----------------------------
-# Lancet-oriented export helpers
+# Export helpers
 # ----------------------------
 
 save_lancet_pdf <- function(plot, filename, width = 7.5, height = 5.5, path = here::here("outputs", "figures")) {
