@@ -1,31 +1,35 @@
-# The Shifting burden of MM in Europe
+# ============================================================
+# The shifting burden of multiple myeloma in Europe
 # 05. Build main analysis dataset
-# ------------------------------------------------------------
+# ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ------------------------------------------------------------
+# ============================================================
 # 1) Input paths
-# ------------------------------------------------------------
+# ============================================================
+
 path_gbd_master <- here::here("data_clean", "gbd_master_mm_europe_2000_2022.csv")
 path_globocan   <- here::here("data_clean", "globocan_2022_mm_europe.csv")
 path_ecis       <- here::here("data_clean", "ecis_prevalence_2020_mm_europe.csv")
+path_wb         <- here::here("data_clean", "world_bank_country_rankings.csv")
 
 if (!file.exists(path_gbd_master)) {
-  stop("Run script 02_import_gbd.R first.", call. = FALSE)
+  stop("Run script 02_import_gbd.R first. Missing: ", path_gbd_master, call. = FALSE)
 }
 
 if (!file.exists(path_globocan)) {
-  stop("Run script 03_import_globocan_ecis_prevalence.R first.", call. = FALSE)
+  stop("Run script 03_import_globocan_ecis_prevalence.R first. Missing: ", path_globocan, call. = FALSE)
 }
 
 if (!file.exists(path_ecis)) {
-  stop("Run script 03_import_globocan_ecis_prevalence.R first.", call. = FALSE)
+  stop("Run script 03_import_globocan_ecis_prevalence.R first. Missing: ", path_ecis, call. = FALSE)
 }
 
-# ------------------------------------------------------------
+# ============================================================
 # 2) Read cleaned inputs
-# ------------------------------------------------------------
+# ============================================================
+
 gbd_master <- readr::read_csv(path_gbd_master, show_col_types = FALSE) %>%
   janitor::clean_names()
 
@@ -39,9 +43,10 @@ message("Rows in gbd_master: ", nrow(gbd_master))
 message("Rows in globocan_2022: ", nrow(globocan_2022))
 message("Rows in ecis_prevalence_2020: ", nrow(ecis_prevalence_2020))
 
-# ------------------------------------------------------------
+# ============================================================
 # 3) Basic input checks
-# ------------------------------------------------------------
+# ============================================================
+
 assert_unique_keys(
   data = gbd_master,
   keys = c("iso3", "sex", "year"),
@@ -64,7 +69,7 @@ required_gbd_cols <- c(
   "iso3", "country", "region", "sex", "year",
   "incidence_rate", "prevalence_rate", "deaths_rate",
   "dalys_rate", "yll_rate", "yld_rate",
-  "fatal_to_chronic_ratio", "yld_share_dalys", "yll_share_dalys"
+  "yld_share_dalys", "yll_share_dalys"
 )
 
 missing_gbd_cols <- setdiff(required_gbd_cols, names(gbd_master))
@@ -77,9 +82,39 @@ if (length(missing_gbd_cols) > 0) {
   )
 }
 
-# ------------------------------------------------------------
-# 4) 2022 same-year GBD + GLOBOCAN concordance datasets
-# ------------------------------------------------------------
+# Backward compatibility: older scripts used fatal_to_chronic_ratio.
+if (!"yll_yld_ratio" %in% names(gbd_master) && "fatal_to_chronic_ratio" %in% names(gbd_master)) {
+  gbd_master <- gbd_master %>%
+    dplyr::mutate(yll_yld_ratio = fatal_to_chronic_ratio)
+}
+
+if (!"fatal_to_chronic_ratio" %in% names(gbd_master) && "yll_yld_ratio" %in% names(gbd_master)) {
+  gbd_master <- gbd_master %>%
+    dplyr::mutate(fatal_to_chronic_ratio = yll_yld_ratio)
+}
+
+if (!"yll_yld_ratio" %in% names(gbd_master)) {
+  gbd_master <- gbd_master %>%
+    dplyr::mutate(
+      yll_yld_ratio = dplyr::if_else(
+        !is.na(yll_rate) & !is.na(yld_rate) & yld_rate > 0,
+        yll_rate / yld_rate,
+        NA_real_
+      ),
+      fatal_to_chronic_ratio = yll_yld_ratio
+    )
+}
+
+assert_has_cols(
+  gbd_master,
+  c("yll_yld_ratio", "fatal_to_chronic_ratio"),
+  data_name = "GBD master"
+)
+
+# ============================================================
+# 4) 2022 GBD + GLOBOCAN concordance datasets
+# ============================================================
+
 gbd_both_2022 <- gbd_master %>%
   dplyr::filter(year == 2022, sex == "Both")
 
@@ -91,9 +126,17 @@ globocan_columns_to_keep <- intersect(
     "iso3",
     "sex",
     "incidence_cases",
+    "incidence_ui_low",
+    "incidence_ui_high",
     "incidence_asr",
+    "incidence_crude_rate",
+    "incidence_cumulative_risk",
     "mortality_deaths",
+    "mortality_ui_low",
+    "mortality_ui_high",
     "mortality_asr",
+    "mortality_crude_rate",
+    "mortality_cumulative_risk",
     "has_incidence",
     "has_mortality",
     "globocan_mortality_incidence_ratio"
@@ -129,9 +172,10 @@ comparison_2022_sex <- gbd_master %>%
   ) %>%
   dplyr::arrange(region, country, sex)
 
-# ------------------------------------------------------------
-# 5) 2020 prevalence concordance: GBD + ECIS
-# ------------------------------------------------------------
+# ============================================================
+# 5) 2020 GBD + ECIS prevalence concordance dataset
+# ============================================================
+
 gbd_both_2020 <- gbd_master %>%
   dplyr::filter(year == 2020, sex == "Both")
 
@@ -157,9 +201,10 @@ comparison_2020_prevalence_concordance <- gbd_both_2020 %>%
   ) %>%
   dplyr::arrange(region, country)
 
-# ------------------------------------------------------------
+# ============================================================
 # 6) Source coverage audit
-# ------------------------------------------------------------
+# ============================================================
+
 coverage_audit <- country_dictionary %>%
   dplyr::mutate(
     in_gbd_2022_both = iso3 %in% unique(gbd_both_2022$iso3),
@@ -197,11 +242,12 @@ source_coverage_by_region <- coverage_audit %>%
   ) %>%
   dplyr::arrange(region)
 
-# ------------------------------------------------------------
+# ============================================================
 # 7) Main analysis master
-# Do NOT filter to source intersections here.
-# Keep source availability as metadata only.
-# ------------------------------------------------------------
+# ============================================================
+# Do not filter to external-source intersections.
+# External-source availability is kept as metadata.
+
 analysis_master <- gbd_master %>%
   dplyr::left_join(
     coverage_audit %>%
@@ -218,47 +264,128 @@ analysis_master <- gbd_master %>%
     by = "iso3"
   )
 
-# ------------------------------------------------------------
-# 8) Optional health-expenditure / country ranking covariates
-# ------------------------------------------------------------
-optional_health_exp_path <- here::here("data_clean", "world_bank_country_rankings.csv")
+# ============================================================
+# 8) Optional World Bank context variables
+# ============================================================
 
-if (file.exists(optional_health_exp_path)) {
-  health_exp_covariates <- readr::read_csv(optional_health_exp_path, show_col_types = FALSE) %>%
+if (file.exists(path_wb)) {
+  wb_covariates <- readr::read_csv(path_wb, show_col_types = FALSE) %>%
     janitor::clean_names()
   
-  drop_if_present <- intersect(c("country", "region", "sex"), names(health_exp_covariates))
+  assert_unique_keys(
+    data = wb_covariates,
+    keys = c("iso3", "year"),
+    data_name = "World Bank context covariates"
+  )
+  
+  drop_if_present <- intersect(c("country", "region", "sex"), names(wb_covariates))
   
   if (length(drop_if_present) > 0) {
-    health_exp_covariates <- health_exp_covariates %>%
+    wb_covariates <- wb_covariates %>%
       dplyr::select(-dplyr::all_of(drop_if_present))
   }
   
-  assert_unique_keys(
-    data = health_exp_covariates,
-    keys = c("iso3", "year"),
-    data_name = "Health expenditure covariates"
-  )
+  analysis_master <- analysis_master %>%
+    dplyr::left_join(wb_covariates, by = c("iso3", "year"))
   
   comparison_2022_both <- comparison_2022_both %>%
-    dplyr::left_join(health_exp_covariates, by = c("iso3", "year"))
+    dplyr::left_join(wb_covariates, by = c("iso3", "year"))
+  
+  comparison_2022_sex <- comparison_2022_sex %>%
+    dplyr::left_join(wb_covariates, by = c("iso3", "year"))
   
   comparison_2020_prevalence_concordance <- comparison_2020_prevalence_concordance %>%
-    dplyr::left_join(health_exp_covariates, by = c("iso3", "year"))
+    dplyr::left_join(wb_covariates, by = c("iso3", "year"))
   
-  analysis_master <- analysis_master %>%
-    dplyr::left_join(health_exp_covariates, by = c("iso3", "year"))
+  has_wb_context <- TRUE
+  message("World Bank context variables joined.")
   
-  message("Optional health-expenditure / country-ranking file detected and joined.")
 } else {
-  message("No optional health-expenditure / country-ranking file detected.")
+  has_wb_context <- FALSE
+  message("No World Bank context file detected.")
 }
 
-# ------------------------------------------------------------
-# 9) Sanity checks
-# ------------------------------------------------------------
+# ============================================================
+# 9) Supplementary Table S0 source availability
+# ============================================================
+
+table_s0_source_availability <- country_dictionary %>%
+  dplyr::select(country, iso3, region) %>%
+  dplyr::left_join(
+    coverage_audit %>%
+      dplyr::select(
+        iso3,
+        in_gbd_2022_both,
+        in_globocan_2022_both,
+        in_ecis_2020,
+        in_gbd_globocan_2022,
+        in_gbd_ecis_2020,
+        all_external_sources_available
+      ),
+    by = "iso3"
+  )
+
+# Add World Bank coverage if available
+if (has_wb_context) {
+  wb_coverage_for_s0 <- wb_covariates %>%
+    dplyr::group_by(iso3) %>%
+    dplyr::summarise(
+      wb_health_exp_available = any(!is.na(health_exp_pc)),
+      wb_health_exp_complete_2000_2022 =
+        all(!is.na(health_exp_pc[year %in% 2000:2022])) &&
+        dplyr::n_distinct(year[year %in% 2000:2022]) == 23,
+      wb_gdp_available = if ("gdp_pc_ppp_constant" %in% names(wb_covariates)) {
+        any(!is.na(gdp_pc_ppp_constant))
+      } else {
+        FALSE
+      },
+      wb_population_available = if ("population_wb" %in% names(wb_covariates)) {
+        any(!is.na(population_wb))
+      } else {
+        FALSE
+      },
+      .groups = "drop"
+    )
+  
+  table_s0_source_availability <- table_s0_source_availability %>%
+    dplyr::left_join(wb_coverage_for_s0, by = "iso3")
+}
+
+# Add ECIS historical coverage if available
+path_ecis_hist_coverage <- here::here("outputs", "tables", "table_s0_ecis_historical_country_coverage.csv")
+
+if (file.exists(path_ecis_hist_coverage)) {
+  ecis_hist_coverage <- readr::read_csv(path_ecis_hist_coverage, show_col_types = FALSE) %>%
+    janitor::clean_names()
+  
+  table_s0_source_availability <- table_s0_source_availability %>%
+    dplyr::left_join(
+      ecis_hist_coverage %>%
+        dplyr::select(
+          iso3,
+          dplyr::any_of(c(
+            "ecis_historical_large_available",
+            "ecis_age_specific_available"
+          ))
+        ),
+      by = "iso3"
+    )
+}
+
+table_s0_source_availability <- table_s0_source_availability %>%
+  dplyr::mutate(
+    dplyr::across(where(is.logical), ~ dplyr::if_else(is.na(.x), FALSE, .x))
+  ) %>%
+  logical_to_yes_no() %>%
+  dplyr::arrange(region, country)
+
+# ============================================================
+# 10) Sanity checks
+# ============================================================
+
 message("Rows in analysis_master before writing: ", nrow(analysis_master))
 message("Rows in comparison_2022_both before writing: ", nrow(comparison_2022_both))
+message("Rows in comparison_2022_sex before writing: ", nrow(comparison_2022_sex))
 message("Rows in comparison_2020_prevalence_concordance before writing: ", nrow(comparison_2020_prevalence_concordance))
 
 if (nrow(analysis_master) == 0) {
@@ -293,9 +420,42 @@ assert_unique_keys(
   data_name = "comparison_2020_prevalence_concordance"
 )
 
-# ------------------------------------------------------------
-# 10) Write outputs
-# ------------------------------------------------------------
+# ============================================================
+# 11) Analysis source summary
+# ============================================================
+
+analysis_source_summary <- tibble::tibble(
+  item = c(
+    "Rows in analysis master",
+    "Countries in analysis master, both sexes",
+    "Countries in dictionary",
+    "Countries with GBD 2022 both-sex estimates",
+    "Countries with GLOBOCAN 2022 both-sex estimates",
+    "Countries with ECIS 2020 prevalence estimates",
+    "World Bank context joined",
+    "Years in primary analysis"
+  ),
+  value = c(
+    as.character(nrow(analysis_master)),
+    as.character(
+      analysis_master %>%
+        dplyr::filter(sex == "Both") %>%
+        dplyr::summarise(n = dplyr::n_distinct(iso3)) %>%
+        dplyr::pull(n)
+    ),
+    as.character(dplyr::n_distinct(country_dictionary$iso3)),
+    as.character(sum(coverage_audit$in_gbd_2022_both, na.rm = TRUE)),
+    as.character(sum(coverage_audit$in_globocan_2022_both, na.rm = TRUE)),
+    as.character(sum(coverage_audit$in_ecis_2020, na.rm = TRUE)),
+    ifelse(has_wb_context, "Yes", "No"),
+    paste0(min(analysis_master$year, na.rm = TRUE), "-", max(analysis_master$year, na.rm = TRUE))
+  )
+)
+
+# ============================================================
+# 12) Write outputs
+# ============================================================
+
 readr::write_csv(
   analysis_master,
   here::here("data_clean", "analysis_master_mm_europe_2000_2022.csv")
@@ -316,19 +476,42 @@ readr::write_csv(
   here::here("data_clean", "comparison_2020_prevalence_concordance.csv")
 )
 
-readr::write_csv(
+write_table(
   coverage_audit,
-  here::here("outputs", "tables", "source_country_coverage.csv")
+  "source_country_coverage.csv"
 )
 
-readr::write_csv(
+write_table(
   source_coverage_summary,
-  here::here("outputs", "tables", "source_country_coverage_summary.csv")
+  "source_country_coverage_summary.csv"
 )
 
-readr::write_csv(
+write_table(
   source_coverage_by_region,
-  here::here("outputs", "tables", "source_country_coverage_by_region.csv")
+  "source_country_coverage_by_region.csv"
+)
+
+write_table(
+  table_s0_source_availability,
+  "table_s0_source_availability.csv"
+)
+
+write_table(
+  analysis_source_summary,
+  "analysis_source_summary.csv"
+)
+
+write_run_log(
+  script_name = "05_build_master_dataset.R",
+  notes = c(
+    paste0("Rows in analysis_master: ", nrow(analysis_master)),
+    paste0("Countries in primary both-sex analysis: ",
+           analysis_master %>%
+             dplyr::filter(sex == "Both") %>%
+             dplyr::summarise(n = dplyr::n_distinct(iso3)) %>%
+             dplyr::pull(n)),
+    paste0("World Bank context joined: ", ifelse(has_wb_context, "Yes", "No"))
+  )
 )
 
 message("Saved analysis-ready master dataset and external-source concordance datasets.")

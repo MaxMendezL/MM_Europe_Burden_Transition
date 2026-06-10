@@ -1,56 +1,45 @@
 # ============================================================
-# The Shifting burden of MM in Europe
-# 04b. Build GBD controls master:
-# Multiple myeloma vs CML vs pancreatic cancer
-# ============================================================
-#
-# Important:
-# This comparator export is BOTH SEXES and ALL AGES.
-# Therefore, comparator results are crude/all-age context only and should
-# not be presented as directly comparable to the primary age-standardised
-# multiple myeloma analysis unless an age-standardised comparator export
-# is used.
+# The shifting burden of multiple myeloma in Europe
+# 04b. Build GBD comparator cancer dataset
 # ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ------------------------------------------------------------
+# ============================================================
 # 1) Input
-# ------------------------------------------------------------
+# ============================================================
+# Preferred input is Dataset_complete.csv because it contains:
+# - Multiple myeloma
+# - Chronic myeloid leukemia
+# - Pancreatic cancer
+# - Age-standardised rates
+# - Both sexes, male, female
+# - 2000-2022
+#
+# Older all-age comparator exports are accepted as fallback only.
+
 path_gbd_controls_raw <- find_first_file(c(
+  here::here("data_raw", "gbd", "Dataset_complete.csv"),
+  here::here("data_raw", "Dataset_complete.csv"),
   here::here("data_raw", "gbd", "gbd_controls_full.csv"),
   here::here("data_raw", "gbd", "GBD_controls_full.csv"),
   here::here("data_raw", "gbd", "IHME-GBD_controls.csv"),
   here::here("data_raw", "gbd", "IHME-GBD_2023_controls.csv"),
-  here::here("data_raw", "gbd", "gbd_controls_master_europe_2000_2022.csv") # raw file wrongly named as master
+  here::here("data_raw", "gbd", "gbd_controls_master_europe_2000_2022.csv")
 ))
-
-if (!file.exists(path_gbd_controls_raw)) {
-  stop("Control-disease GBD file not found.", call. = FALSE)
-}
-
-gbd_controls_file_log <- tibble::tibble(
-  source = "GBD controls export",
-  dataset = "multiple_myeloma_cml_pancreatic_cancer",
-  path = path_gbd_controls_raw,
-  file_exists = file.exists(path_gbd_controls_raw),
-  purpose = "Supplementary comparator context; all ages and both sexes"
-)
-
-print(gbd_controls_file_log)
 
 gbd_raw <- readr::read_csv(path_gbd_controls_raw, show_col_types = FALSE) %>%
   janitor::clean_names()
 
-message("Using control-disease GBD file: ", path_gbd_controls_raw)
-message("Rows in raw controls file: ", nrow(gbd_raw))
-message("Columns in raw controls file: ", paste(names(gbd_raw), collapse = ", "))
+message("Using comparator GBD file: ", path_gbd_controls_raw)
+message("Rows in raw comparator file: ", nrow(gbd_raw))
+message("Columns in raw comparator file: ", paste(names(gbd_raw), collapse = ", "))
 
-# ------------------------------------------------------------
+# ============================================================
 # 2) Harmonise raw export
-# This comparator file is ALL AGES and BOTH SEXES only.
-# ------------------------------------------------------------
-gbd_controls_long <- tibble::tibble(
+# ============================================================
+
+gbd_controls_all <- tibble::tibble(
   country_raw   = pick_first_existing(gbd_raw, c("location_name", "country", "location", "label"), "GBD controls raw"),
   sex_raw       = pick_first_existing(gbd_raw, c("sex_name", "sex"), "GBD controls raw"),
   age_group_raw = pick_first_existing(gbd_raw, c("age_name", "age_group", "age"), "GBD controls raw"),
@@ -59,27 +48,30 @@ gbd_controls_long <- tibble::tibble(
   measure_raw   = pick_first_existing(gbd_raw, c("measure_name", "measure"), "GBD controls raw"),
   metric_raw    = pick_first_existing(gbd_raw, c("metric_name", "metric"), "GBD controls raw"),
   value         = safe_numeric(pick_first_existing(gbd_raw, c("val", "value"), "GBD controls raw")),
-  upper         = if ("upper" %in% names(gbd_raw)) safe_numeric(gbd_raw$upper) else NA_real_,
-  lower         = if ("lower" %in% names(gbd_raw)) safe_numeric(gbd_raw$lower) else NA_real_
+  lower         = if ("lower" %in% names(gbd_raw)) safe_numeric(gbd_raw$lower) else NA_real_,
+  upper         = if ("upper" %in% names(gbd_raw)) safe_numeric(gbd_raw$upper) else NA_real_
 ) %>%
   dplyr::mutate(
-    country   = standardise_country_names(country_raw),
-    sex       = standardise_sex(sex_raw),
+    country = standardise_country_names(country_raw),
+    sex = standardise_sex(sex_raw),
     age_group = standardise_age_group(age_group_raw),
-    measure   = standardise_measure(measure_raw),
-    metric    = standardise_metric(metric_raw),
-    cause     = dplyr::case_when(
+    measure = standardise_measure(measure_raw),
+    metric = standardise_metric(metric_raw),
+    cause = dplyr::case_when(
       cause_raw %in% c("Multiple myeloma", "Myeloma") ~ "Multiple myeloma",
-      cause_raw %in% c("Chronic myeloid leukemia", "Chronic myeloid leukaemia", "CML") ~ "Chronic myeloid leukemia",
-      cause_raw %in% c("Pancreatic cancer", "Pancreas cancer", "Cancer of pancreas") ~ "Pancreatic cancer",
-      TRUE ~ cause_raw
+      cause_raw %in% c("Chronic myeloid leukemia", "Chronic myeloid leukaemia", "CML") ~
+        "Chronic myeloid leukemia",
+      cause_raw %in% c("Pancreatic cancer", "Pancreas cancer", "Cancer of pancreas") ~
+        "Pancreatic cancer",
+      TRUE ~ as.character(cause_raw)
     )
   ) %>%
-  dplyr::left_join(country_dictionary, by = "country") %>%
+  dplyr::left_join(
+    country_dictionary %>% dplyr::select(country, iso3, region),
+    by = "country"
+  ) %>%
   dplyr::filter(
-    !is.na(iso3),                  # drops aggregates such as European Union / Nordic Region
-    sex == "Both",
-    age_group == "All ages",
+    !is.na(iso3),
     year >= 2000,
     year <= 2022,
     cause %in% c(
@@ -88,24 +80,67 @@ gbd_controls_long <- tibble::tibble(
       "Pancreatic cancer"
     ),
     measure %in% c("incidence", "prevalence", "deaths", "dalys", "yll", "yld"),
-    metric %in% c("number", "rate")
+    metric %in% c("rate", "number")
   ) %>%
   dplyr::select(
     cause,
     iso3, country, region, sex, age_group, year,
     measure, metric, value, lower, upper
   ) %>%
+  dplyr::arrange(cause, country, sex, age_group, year, measure, metric)
+
+if (nrow(gbd_controls_all) == 0) {
+  stop("GBD controls file has 0 usable rows after initial harmonisation.", call. = FALSE)
+}
+
+message("Rows after initial harmonisation: ", nrow(gbd_controls_all))
+message("Causes found: ", paste(sort(unique(gbd_controls_all$cause)), collapse = " | "))
+message("Sexes found: ", paste(sort(unique(gbd_controls_all$sex)), collapse = " | "))
+message("Age groups found: ", paste(sort(unique(gbd_controls_all$age_group)), collapse = " | "))
+message("Metrics found: ", paste(sort(unique(gbd_controls_all$metric)), collapse = " | "))
+
+# ============================================================
+# 3) Choose comparator analysis stratum
+# ============================================================
+# Prefer age-standardised, both-sex rates.
+# If not available, fall back to all-age, both-sex estimates.
+
+has_age_standardized <- gbd_controls_all %>%
+  dplyr::filter(
+    sex == "Both",
+    age_group == "Age-standardized",
+    metric == "rate"
+  ) %>%
+  dplyr::summarise(n = dplyr::n()) %>%
+  dplyr::pull(n) > 0
+
+if (has_age_standardized) {
+  comparator_age_group <- "Age-standardized"
+  comparator_primary_metric <- "rate"
+  comparator_data_type <- "Age-standardised rates, both sexes"
+  comparator_use <- "Construct-validity comparator analysis aligned with the primary age-standardised GBD framework"
+} else {
+  comparator_age_group <- "All ages"
+  comparator_primary_metric <- "rate"
+  comparator_data_type <- "All-age rates, both sexes"
+  comparator_use <- "Supplementary context only; not directly comparable with the primary age-standardised analysis"
+  
+  warning(
+    "No age-standardised comparator rows found. Falling back to all-age both-sex rates.",
+    call. = FALSE
+  )
+}
+
+gbd_controls_long <- gbd_controls_all %>%
+  dplyr::filter(
+    sex == "Both",
+    age_group == comparator_age_group,
+    metric %in% c("rate", "number")
+  ) %>%
   dplyr::arrange(cause, country, year, measure, metric)
 
-message("Rows in harmonised long controls file: ", nrow(gbd_controls_long))
-message("Causes kept: ", paste(sort(unique(gbd_controls_long$cause)), collapse = " | "))
-message("Age groups kept: ", paste(sort(unique(gbd_controls_long$age_group)), collapse = " | "))
-message("Sexes kept: ", paste(sort(unique(gbd_controls_long$sex)), collapse = " | "))
-message("Metrics kept: ", paste(sort(unique(gbd_controls_long$metric)), collapse = " | "))
-message("Measures kept: ", paste(sort(unique(gbd_controls_long$measure)), collapse = " | "))
-
 if (nrow(gbd_controls_long) == 0) {
-  stop("GBD controls long file has 0 rows after filtering.", call. = FALSE)
+  stop("GBD controls long file has 0 rows after comparator stratum filtering.", call. = FALSE)
 }
 
 assert_unique_keys(
@@ -114,19 +149,48 @@ assert_unique_keys(
   data_name = "GBD controls long"
 )
 
-# ------------------------------------------------------------
-# 3) Availability summary
-# ------------------------------------------------------------
+message("Comparator age group used: ", comparator_age_group)
+message("Rows in final comparator long file: ", nrow(gbd_controls_long))
+
+# ============================================================
+# 4) Availability and coverage
+# ============================================================
+
 controls_measure_availability <- gbd_controls_long %>%
   dplyr::count(cause, measure, metric, sex, age_group, name = "n_rows") %>%
   dplyr::arrange(cause, measure, metric, sex, age_group)
 
-# ------------------------------------------------------------
-# 4) Pivot to wide
-# Keep point estimates and GBD uncertainty intervals
-# ------------------------------------------------------------
+controls_coverage <- gbd_controls_long %>%
+  dplyr::group_by(cause, country, iso3, region, sex, age_group) %>%
+  dplyr::summarise(
+    min_year = min(year, na.rm = TRUE),
+    max_year = max(year, na.rm = TRUE),
+    n_years = dplyr::n_distinct(year),
+    n_rows = dplyr::n(),
+    .groups = "drop"
+  ) %>%
+  dplyr::arrange(cause, region, country)
+
+controls_coverage_summary <- controls_coverage %>%
+  dplyr::group_by(cause, age_group) %>%
+  dplyr::summarise(
+    n_countries = dplyr::n_distinct(iso3),
+    min_year_overall = min(min_year, na.rm = TRUE),
+    max_year_overall = max(max_year, na.rm = TRUE),
+    n_country_series_with_23_years = sum(n_years == 23, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  dplyr::arrange(cause)
+
+# ============================================================
+# 5) Pivot to wide
+# ============================================================
+
 gbd_controls_wide <- gbd_controls_long %>%
-  dplyr::mutate(variable = paste0(measure, "_", metric)) %>%
+  dplyr::mutate(
+    measure = clean_measure_names_for_wide(measure),
+    variable = paste0(measure, "_", metric)
+  ) %>%
   dplyr::select(
     cause, iso3, country, region, sex, age_group, year,
     variable, value, lower, upper
@@ -142,9 +206,6 @@ gbd_controls_wide <- gbd_controls_long %>%
   ) %>%
   dplyr::arrange(cause, country, year)
 
-# ------------------------------------------------------------
-# 5) Expected columns
-# ------------------------------------------------------------
 expected_point_cols <- c(
   "incidence_number", "incidence_rate",
   "prevalence_number", "prevalence_rate",
@@ -160,7 +221,6 @@ expected_ui_cols <- paste0(
 )
 
 expected_cols <- c(expected_point_cols, expected_ui_cols)
-
 missing_cols <- setdiff(expected_cols, names(gbd_controls_wide))
 
 if (length(missing_cols) > 0) {
@@ -175,63 +235,13 @@ for (nm in missing_cols) {
   gbd_controls_wide[[nm]] <- NA_real_
 }
 
-# ------------------------------------------------------------
-# 6) Derived variables
-# Important:
-# - Point estimates are primary.
-# - Lower/upper bounds for ratios are approximate because they are
-#   derived from published GBD lower/upper intervals, not draw-level data.
-# ------------------------------------------------------------
+# ============================================================
+# 6) Derived metrics
+# ============================================================
+
 gbd_controls_master <- gbd_controls_wide %>%
+  add_burden_composition_metrics() %>%
   dplyr::mutate(
-    fatal_to_chronic_ratio = dplyr::if_else(
-      !is.na(yld_rate) & yld_rate > 0,
-      yll_rate / yld_rate,
-      NA_real_
-    ),
-    fatal_to_chronic_ratio_lower = dplyr::if_else(
-      !is.na(yll_rate_lower) & !is.na(yld_rate_upper) & yld_rate_upper > 0,
-      yll_rate_lower / yld_rate_upper,
-      NA_real_
-    ),
-    fatal_to_chronic_ratio_upper = dplyr::if_else(
-      !is.na(yll_rate_upper) & !is.na(yld_rate_lower) & yld_rate_lower > 0,
-      yll_rate_upper / yld_rate_lower,
-      NA_real_
-    ),
-    
-    yld_share_dalys = dplyr::if_else(
-      !is.na(dalys_rate) & dalys_rate > 0,
-      yld_rate / dalys_rate,
-      NA_real_
-    ),
-    yld_share_dalys_lower = dplyr::if_else(
-      !is.na(yld_rate_lower) & !is.na(dalys_rate_upper) & dalys_rate_upper > 0,
-      yld_rate_lower / dalys_rate_upper,
-      NA_real_
-    ),
-    yld_share_dalys_upper = dplyr::if_else(
-      !is.na(yld_rate_upper) & !is.na(dalys_rate_lower) & dalys_rate_lower > 0,
-      yld_rate_upper / dalys_rate_lower,
-      NA_real_
-    ),
-    
-    yll_share_dalys = dplyr::if_else(
-      !is.na(dalys_rate) & dalys_rate > 0,
-      yll_rate / dalys_rate,
-      NA_real_
-    ),
-    yll_share_dalys_lower = dplyr::if_else(
-      !is.na(yll_rate_lower) & !is.na(dalys_rate_upper) & dalys_rate_upper > 0,
-      yll_rate_lower / dalys_rate_upper,
-      NA_real_
-    ),
-    yll_share_dalys_upper = dplyr::if_else(
-      !is.na(yll_rate_upper) & !is.na(dalys_rate_lower) & dalys_rate_lower > 0,
-      yll_rate_upper / dalys_rate_lower,
-      NA_real_
-    ),
-    
     mortality_incidence_ratio = dplyr::if_else(
       !is.na(incidence_rate) & incidence_rate > 0,
       deaths_rate / incidence_rate,
@@ -247,45 +257,78 @@ gbd_controls_master <- gbd_controls_wide %>%
       deaths_rate_upper / incidence_rate_lower,
       NA_real_
     ),
-    
-    comparator_data_type = "All ages, both sexes; not age-standardised",
-    comparator_use = "Supplementary context only unless age-standardised comparator export is used"
+    comparator_data_type = comparator_data_type,
+    comparator_use = comparator_use
   ) %>%
   dplyr::arrange(cause, country, year)
 
+assert_unique_keys(
+  data = gbd_controls_master,
+  keys = c("cause", "iso3", "sex", "age_group", "year"),
+  data_name = "GBD controls master"
+)
+
 message("Rows in controls master: ", nrow(gbd_controls_master))
 
-# ------------------------------------------------------------
-# 7) Coverage summary
-# ------------------------------------------------------------
-controls_coverage <- gbd_controls_master %>%
-  dplyr::group_by(cause, country, iso3, region, sex, age_group) %>%
-  dplyr::summarise(
-    min_year = min(year, na.rm = TRUE),
-    max_year = max(year, na.rm = TRUE),
-    n_years  = dplyr::n_distinct(year),
-    n_rows = dplyr::n(),
-    .groups = "drop"
-  ) %>%
-  dplyr::arrange(cause, region, country)
+# ============================================================
+# 7) Comparator summary for manuscript/supplement
+# ============================================================
 
-controls_coverage_summary <- controls_coverage %>%
-  dplyr::group_by(cause) %>%
+comparator_summary_2000_2022 <- gbd_controls_master %>%
+  dplyr::filter(year %in% c(2000, 2022)) %>%
+  dplyr::group_by(cause, year) %>%
   dplyr::summarise(
     n_countries = dplyr::n_distinct(iso3),
-    min_year_overall = min(min_year, na.rm = TRUE),
-    max_year_overall = max(max_year, na.rm = TRUE),
-    n_country_series_with_23_years = sum(n_years == 23, na.rm = TRUE),
+    yll_rate = mean(yll_rate, na.rm = TRUE),
+    yld_rate = mean(yld_rate, na.rm = TRUE),
+    dalys_rate = mean(dalys_rate, na.rm = TRUE),
+    yll_yld_ratio_mean_country = mean(yll_yld_ratio, na.rm = TRUE),
+    yll_yld_ratio_aggregate = mean(yll_rate, na.rm = TRUE) / mean(yld_rate, na.rm = TRUE),
+    yld_share_dalys = mean(yld_share_dalys, na.rm = TRUE),
+    yll_share_dalys = mean(yll_share_dalys, na.rm = TRUE),
     .groups = "drop"
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = year,
+    values_from = c(
+      n_countries,
+      yll_rate,
+      yld_rate,
+      dalys_rate,
+      yll_yld_ratio_mean_country,
+      yll_yld_ratio_aggregate,
+      yld_share_dalys,
+      yll_share_dalys
+    ),
+    names_glue = "{.value}_{year}"
+  ) %>%
+  dplyr::mutate(
+    yll_yld_ratio_absolute_change =
+      yll_yld_ratio_mean_country_2022 - yll_yld_ratio_mean_country_2000,
+    yll_yld_ratio_percent_change =
+      100 * yll_yld_ratio_absolute_change / yll_yld_ratio_mean_country_2000,
+    yld_share_dalys_absolute_change =
+      yld_share_dalys_2022 - yld_share_dalys_2000
   ) %>%
   dplyr::arrange(cause)
 
-# ------------------------------------------------------------
-# 8) Derived uncertainty note
-# ------------------------------------------------------------
+# ============================================================
+# 8) Source notes
+# ============================================================
+
+gbd_controls_file_log <- tibble::tibble(
+  source = "GBD comparator export",
+  dataset = "multiple_myeloma_cml_pancreatic_cancer",
+  path = path_gbd_controls_raw,
+  file_exists = file.exists(path_gbd_controls_raw),
+  comparator_age_group = comparator_age_group,
+  comparator_data_type = comparator_data_type,
+  purpose = comparator_use
+)
+
 gbd_controls_uncertainty_note <- tibble::tibble(
   variable = c(
-    "fatal_to_chronic_ratio",
+    "yll_yld_ratio",
     "yld_share_dalys",
     "yll_share_dalys",
     "mortality_incidence_ratio"
@@ -308,13 +351,14 @@ gbd_controls_uncertainty_note <- tibble::tibble(
     "yll_rate_upper / dalys_rate_lower",
     "deaths_rate_upper / incidence_rate_lower"
   ),
-  caveat = "Approximate uncertainty range derived from GBD published lower and upper bounds. Draw-level uncertainty propagation would be preferable if GBD draws are available.",
-  comparator_data_caveat = "This comparator export uses all-age, both-sex estimates and is not directly comparable with the primary age-standardised multiple myeloma analysis."
+  caveat = "Approximate uncertainty range derived from GBD lower and upper bounds. Draw-level uncertainty propagation would be preferable if GBD draws are available.",
+  comparator_data_caveat = comparator_use
 )
 
-# ------------------------------------------------------------
+# ============================================================
 # 9) Save
-# ------------------------------------------------------------
+# ============================================================
+
 readr::write_csv(
   gbd_controls_long,
   here::here("data_clean", "gbd_controls_long_europe_2000_2022.csv")
@@ -325,30 +369,46 @@ readr::write_csv(
   here::here("data_clean", "gbd_controls_master_europe_2000_2022.csv")
 )
 
-readr::write_csv(
+write_table(
   gbd_controls_file_log,
-  here::here("outputs", "tables", "gbd_controls_file_log.csv")
+  "gbd_controls_file_log.csv"
 )
 
-readr::write_csv(
+write_table(
   controls_measure_availability,
-  here::here("outputs", "tables", "gbd_controls_measure_availability.csv")
+  "gbd_controls_measure_availability.csv"
 )
 
-readr::write_csv(
+write_table(
   controls_coverage,
-  here::here("outputs", "tables", "gbd_controls_country_year_coverage.csv")
+  "gbd_controls_country_year_coverage.csv"
 )
 
-readr::write_csv(
+write_table(
   controls_coverage_summary,
-  here::here("outputs", "tables", "gbd_controls_coverage_summary.csv")
+  "gbd_controls_coverage_summary.csv"
 )
 
-readr::write_csv(
+write_table(
+  comparator_summary_2000_2022,
+  "table_s_comparator_cancer_summary_2000_2022.csv"
+)
+
+write_table(
   gbd_controls_uncertainty_note,
-  here::here("outputs", "tables", "gbd_controls_derived_uncertainty_note.csv")
+  "gbd_controls_derived_uncertainty_note.csv"
 )
 
-message("Saved control-disease GBD long and master datasets.")
-message("Saved control-disease coverage, provenance, and uncertainty-note tables.")
+write_run_log(
+  script_name = "04b_build_gbd_controls_master.R",
+  notes = c(
+    paste0("Input file: ", path_gbd_controls_raw),
+    paste0("Comparator age group used: ", comparator_age_group),
+    paste0("Comparator data type: ", comparator_data_type),
+    paste0("Rows in controls master: ", nrow(gbd_controls_master))
+  )
+)
+
+message("Saved comparator GBD long and master datasets.")
+message("Comparator age group used: ", comparator_age_group)
+message("Comparator data type: ", comparator_data_type)
