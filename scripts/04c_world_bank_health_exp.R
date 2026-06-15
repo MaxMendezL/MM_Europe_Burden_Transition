@@ -26,15 +26,43 @@ find_world_bank_file <- function(patterns) {
   hits <- candidates[
     purrr::map_lgl(
       basename(candidates),
-      ~ any(stringr::str_detect(.x, stringr::regex(paste(patterns, collapse = "|"), ignore_case = TRUE)))
+      ~ any(stringr::str_detect(
+        .x,
+        stringr::regex(paste(patterns, collapse = "|"), ignore_case = TRUE)
+      ))
     )
   ]
   
-  if (length(hits) == 0) {
-    return(NA_character_)
+  # Do not use World Bank metadata files as indicator inputs.
+  hits <- hits[
+    !stringr::str_detect(
+      basename(hits),
+      stringr::regex("^Metadata_|Metadata_Country|Metadata_Indicator", ignore_case = TRUE)
+    )
+  ]
+  
+  # Prefer the actual API indicator CSV, then ZIP.
+  csv_hits <- hits[
+    stringr::str_detect(basename(hits), stringr::regex("^API_.*\\.csv$", ignore_case = TRUE))
+  ]
+  
+  zip_hits <- hits[
+    stringr::str_detect(basename(hits), stringr::regex("^API_.*\\.zip$", ignore_case = TRUE))
+  ]
+  
+  if (length(csv_hits) > 0) {
+    return(csv_hits[[1]])
   }
   
-  hits[[1]]
+  if (length(zip_hits) > 0) {
+    return(zip_hits[[1]])
+  }
+  
+  if (length(hits) > 0) {
+    return(hits[[1]])
+  }
+  
+  NA_character_
 }
 
 read_world_bank_csv <- function(path) {
@@ -72,27 +100,49 @@ clean_world_bank_indicator <- function(path, value_name) {
   raw <- read_world_bank_csv(path) %>%
     janitor::clean_names()
   
-  year_cols <- intersect(as.character(2000:2022), names(raw))
+  year_lookup <- tibble::tibble(
+    year = 2000:2022,
+    col_plain = as.character(year),
+    col_x = paste0("x", year)
+  ) %>%
+    dplyr::mutate(
+      source_col = dplyr::case_when(
+        col_plain %in% names(raw) ~ col_plain,
+        col_x %in% names(raw) ~ col_x,
+        TRUE ~ NA_character_
+      )
+    ) %>%
+    dplyr::filter(!is.na(source_col))
   
-  if (length(year_cols) == 0) {
-    stop("No year columns 2000-2022 found in World Bank file: ", path, call. = FALSE)
+  if (nrow(year_lookup) == 0) {
+    stop(
+      "No year columns 2000-2022 found in World Bank file: ",
+      path,
+      "\nAvailable columns are:\n",
+      paste(names(raw), collapse = ", "),
+      call. = FALSE
+    )
   }
   
   raw %>%
     dplyr::select(
       country_name,
       country_code,
-      dplyr::all_of(year_cols)
+      dplyr::all_of(year_lookup$source_col)
     ) %>%
     tidyr::pivot_longer(
-      cols = dplyr::all_of(year_cols),
-      names_to = "year",
+      cols = dplyr::all_of(year_lookup$source_col),
+      names_to = "year_col",
       values_to = value_name
     ) %>%
+    dplyr::mutate(
+      year = as.integer(stringr::str_remove(year_col, "^x"))
+    ) %>%
+    dplyr::filter(year %in% 2000:2022) %>%
     dplyr::transmute(
       iso3 = stringr::str_to_upper(as.character(country_code)),
       country_raw = as.character(country_name),
-      year = as.integer(year),
+      year = year,
       "{value_name}" := safe_numeric(.data[[value_name]])
     )
 }

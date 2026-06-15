@@ -1,0 +1,12 @@
+Input file: /Users/maxmendez/Library/CloudStorage/Dropbox/Projects/Lancet public health/MM_Europe_Burden_Transition/data_raw/ecis/ecis_historical_data.csv
+Raw rows: 11644503
+Rows after MM filter before aggregate-label removal: 209932
+Rows after aggregate-label removal: 209932
+Countries after aggregate-label removal: 32
+Registries after aggregate-label removal: 128
+Year range: 1953 to 2023
+Selected countries requested: Austria, Belgium, Denmark, Finland, Germany, Italy, Spain, Switzerland
+Selected countries included: Austria, Belgium, Denmark, Finland, Germany, Italy, Spain, Switzerland
+Selected countries missing: None
+Rows in selected-country dataset: 648
+Note: selected-country rates are crude and used only as external historical context.
