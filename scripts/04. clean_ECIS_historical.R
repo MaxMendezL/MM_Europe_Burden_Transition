@@ -1,13 +1,11 @@
-# ============================================================
 # The shifting burden of multiple myeloma in Europe
 # 04. Clean ECIS historical data
-# ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ============================================================
-# 1) Paths
-# ============================================================
+### Paths
+
+fs::dir_create(here::here("outputs", "ecis"))
 
 ecis_root <- dplyr::case_when(
   fs::dir_exists(here::here("data_raw", "ecis")) ~ here::here("data_raw", "ecis"),
@@ -54,7 +52,6 @@ selected_countries <- c(
   "Spain", "Switzerland"
 )
 
-# Additional countries available from the uploaded country-specific ECIS files.
 selected_age_countries <- c(
   "Austria", "Belgium", "Denmark", "Finland",
   "France", "Germany", "Italy", "Netherlands",
@@ -90,7 +87,11 @@ ecis_file_log <- tibble::tibble(
     length(ecis_age_files) > 0
   ),
   n_files = c(
-    dplyr::if_else(!is.na(path_ecis_large) && file.exists(path_ecis_large), 1L, 0L),
+    dplyr::if_else(
+      !is.na(path_ecis_large) && file.exists(path_ecis_large),
+      1L,
+      0L
+    ),
     length(ecis_age_files)
   ),
   purpose = c(
@@ -104,9 +105,29 @@ write_table(
   "ecis_historical_file_log.csv"
 )
 
-# ============================================================
-# 2) Large ECIS historical file
-# ============================================================
+### Helper for simple year slopes
+
+safe_year_slope <- function(data, value_col) {
+  if (!all(c("year", value_col) %in% names(data))) {
+    return(NA_real_)
+  }
+  
+  data <- data %>%
+    dplyr::filter(!is.na(year), !is.na(.data[[value_col]]))
+  
+  if (nrow(data) < 2 || dplyr::n_distinct(data$year) < 2) {
+    return(NA_real_)
+  }
+  
+  fit <- stats::lm(
+    stats::as.formula(paste0(value_col, " ~ year")),
+    data = data
+  )
+  
+  unname(stats::coef(fit)[["year"]])
+}
+
+### Large ECIS historical file
 
 if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
   
@@ -154,7 +175,8 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
       population = safe_numeric(population)
     ) %>%
     dplyr::filter(
-      dplyr::if_any(dplyr::everything(), ~ !is.na(.x) & .x != "")
+      !is.na(country),
+      !is.na(year)
     )
   
   ecis_mm_all_labels <- ecis_clean %>%
@@ -166,8 +188,6 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
       ),
       indicator %in% c("Incidence", "Mortality"),
       sex %in% c("Male", "Female"),
-      !is.na(country),
-      !is.na(year),
       !is.na(cases),
       !is.na(population)
     )
@@ -217,7 +237,6 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
     ) %>%
     dplyr::arrange(country, indicator, sex)
   
-  # Crude both-sex rates by summing male and female cases and populations.
   ecis_mm_selected_both <- ecis_mm_selected %>%
     dplyr::group_by(country, year, indicator) %>%
     dplyr::summarise(
@@ -249,10 +268,10 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
       last_rate = unadjusted_rate_per_100000[which.max(year)],
       absolute_change = last_rate - first_rate,
       percent_change = 100 * absolute_change / first_rate,
-      slope_per_year = tryCatch({
-        fit <- stats::lm(unadjusted_rate_per_100000 ~ year, data = dplyr::cur_data())
-        unname(stats::coef(fit)["year"])
-      }, error = function(e) NA_real_),
+      slope_per_year = safe_year_slope(
+        dplyr::pick(year, unadjusted_rate_per_100000),
+        "unadjusted_rate_per_100000"
+      ),
       .groups = "drop"
     ) %>%
     tidyr::pivot_wider(
@@ -288,38 +307,47 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
       country = factor(country, levels = available_selected)
     )
   
-  p_ecis_selected <- ggplot2::ggplot(
-    plot_selected,
-    ggplot2::aes(
-      x = year,
-      y = unadjusted_rate_per_100000,
-      linetype = indicator
-    )
-  ) +
-    ggplot2::geom_line(linewidth = 0.6, na.rm = TRUE) +
-    ggplot2::scale_linetype_manual(
-      values = c(
-        "Incidence" = "solid",
-        "Mortality" = "dotted"
+  if (nrow(plot_selected) > 0) {
+    p_ecis_selected <- ggplot2::ggplot(
+      plot_selected,
+      ggplot2::aes(
+        x = year,
+        y = unadjusted_rate_per_100000,
+        linetype = indicator
       )
     ) +
-    ggplot2::scale_y_continuous(
-      breaks = seq(0, 14, by = 3),
-      expand = c(0, 0)
-    ) +
-    ggplot2::coord_cartesian(ylim = c(0, 14)) +
-    ggplot2::facet_wrap(~ country, scales = "fixed", ncol = 2) +
-    ggplot2::labs(
-      x = "Year",
-      y = "Crude rate per 100,000",
-      linetype = NULL
-    ) +
-    theme_mm(base_size = 10) +
-    ggplot2::theme(
-      legend.position = "top",
-      strip.text = ggplot2::element_text(face = "bold"),
-      panel.grid.minor = ggplot2::element_blank()
+      ggplot2::geom_line(linewidth = 0.6, na.rm = TRUE) +
+      ggplot2::scale_linetype_manual(
+        values = c(
+          "Incidence" = "solid",
+          "Mortality" = "dotted"
+        )
+      ) +
+      ggplot2::scale_y_continuous(
+        breaks = seq(0, 14, by = 3),
+        expand = c(0, 0)
+      ) +
+      ggplot2::coord_cartesian(ylim = c(0, 14)) +
+      ggplot2::facet_wrap(~ country, scales = "fixed", ncol = 2) +
+      ggplot2::labs(
+        x = "Year",
+        y = "Crude rate per 100,000",
+        linetype = NULL
+      ) +
+      theme_mm(base_size = 10) +
+      ggplot2::theme(
+        legend.position = "top",
+        strip.text = ggplot2::element_text(face = "bold"),
+        panel.grid.minor = ggplot2::element_blank()
+      )
+    
+    save_plot_pdf(
+      plot = p_ecis_selected,
+      filename = "figure_s17_ecis_selected_country_trends.pdf",
+      width = 8,
+      height = 10
     )
+  }
   
   readr::write_csv(
     ecis_mm,
@@ -348,20 +376,13 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
   
   write_table(
     ecis_directionality_selected,
-    "table_s_ecis_selected_country_directionality.csv"
-  )
-  
-  save_plot_pdf(
-    plot = p_ecis_selected,
-    filename = "figure_s10_ecis_selected_country_trends.pdf",
-    width = 8,
-    height = 10
+    "ecis_selected_country_directionality.csv"
   )
   
   summary_lines <- c(
     paste0("Input file: ", path_ecis_large),
     paste0("Raw rows: ", nrow(ecis_raw)),
-    paste0("Rows after MM filter before aggregate-label removal: ", nrow(ecis_mm_all_labels)),
+    paste0("Rows after multiple myeloma filter before aggregate-label removal: ", nrow(ecis_mm_all_labels)),
     paste0("Rows after aggregate-label removal: ", nrow(ecis_mm)),
     paste0("Countries after aggregate-label removal: ", dplyr::n_distinct(ecis_mm$country)),
     paste0("Registries after aggregate-label removal: ", dplyr::n_distinct(ecis_mm$registry)),
@@ -379,9 +400,7 @@ if (!is.na(path_ecis_large) && file.exists(path_ecis_large)) {
   )
 }
 
-# ============================================================
-# 3) ECIS country age-specific files
-# ============================================================
+### ECIS country age-specific files
 
 read_ecis_age_file <- function(path) {
   
@@ -449,16 +468,18 @@ if (length(ecis_age_files) > 0) {
   
   message("ECIS age-specific files found: ", length(ecis_age_files))
   
-  ecis_age_long <- purrr::map_dfr(ecis_age_files, read_ecis_age_file) %>%
-    dplyr::mutate(
-      age_group_broad = dplyr::case_when(
-        age %in% c("60-85+", "60-89") ~ "60+",
-        age %in% c("90-95+") ~ "90+",
-        TRUE ~ age
-      )
-    )
+  ecis_age_long <- purrr::map_dfr(ecis_age_files, read_ecis_age_file)
   
   if (nrow(ecis_age_long) > 0) {
+    
+    ecis_age_long <- ecis_age_long %>%
+      dplyr::mutate(
+        age_group_broad = dplyr::case_when(
+          age %in% c("60-85+", "60-89") ~ "60+",
+          age %in% c("90-95+") ~ "90+",
+          TRUE ~ age
+        )
+      )
     
     ecis_age_coverage <- ecis_age_long %>%
       dplyr::group_by(country) %>%
@@ -473,7 +494,6 @@ if (length(ecis_age_files) > 0) {
       ) %>%
       dplyr::arrange(country)
     
-    # Descriptive registry mean. Registry populations are not available in these exports.
     ecis_age_country_mean <- ecis_age_long %>%
       dplyr::group_by(country, indicator, age_group_broad, year) %>%
       dplyr::summarise(
@@ -499,10 +519,10 @@ if (length(ecis_age_files) > 0) {
         last_rate = age_specific_rate[which.max(year)],
         absolute_change = last_rate - first_rate,
         percent_change = 100 * absolute_change / first_rate,
-        slope_per_year = tryCatch({
-          fit <- stats::lm(age_specific_rate ~ year, data = dplyr::cur_data())
-          unname(stats::coef(fit)["year"])
-        }, error = function(e) NA_real_),
+        slope_per_year = safe_year_slope(
+          dplyr::pick(year, age_specific_rate),
+          "age_specific_rate"
+        ),
         .groups = "drop"
       ) %>%
       tidyr::pivot_wider(
@@ -531,39 +551,6 @@ if (length(ecis_age_files) > 0) {
       ) %>%
       dplyr::arrange(country)
     
-    plot_age_60plus <- ecis_age_60plus %>%
-      dplyr::mutate(
-        indicator = factor(indicator, levels = c("Incidence", "Mortality")),
-        country = factor(country, levels = selected_age_countries)
-      )
-    
-    p_ecis_age_60plus <- ggplot2::ggplot(
-      plot_age_60plus,
-      ggplot2::aes(
-        x = year,
-        y = age_specific_rate,
-        linetype = indicator
-      )
-    ) +
-      ggplot2::geom_line(linewidth = 0.6, na.rm = TRUE) +
-      ggplot2::scale_linetype_manual(
-        values = c(
-          "Incidence" = "solid",
-          "Mortality" = "dotted"
-        )
-      ) +
-      ggplot2::facet_wrap(~ country, scales = "free_y", ncol = 3) +
-      ggplot2::labs(
-        x = "Year",
-        y = "Age-specific rate per 100,000, age 60+",
-        linetype = NULL
-      ) +
-      theme_mm(base_size = 9) +
-      ggplot2::theme(
-        legend.position = "top",
-        strip.text = ggplot2::element_text(face = "bold")
-      )
-    
     readr::write_csv(
       ecis_age_long,
       here::here("data_clean", "ecis_age_specific_registry_long.csv")
@@ -576,26 +563,17 @@ if (length(ecis_age_files) > 0) {
     
     write_table(
       ecis_age_coverage,
-      "table_s_ecis_age_specific_coverage.csv"
+      "ecis_age_specific_coverage.csv"
     )
     
     write_table(
       ecis_age_60plus_directionality,
-      "table_s_ecis_age_60plus_directionality.csv"
-    )
-    
-    save_plot_pdf(
-      p_ecis_age_60plus,
-      "figure_s10b_ecis_age_specific_60plus_trends.pdf",
-      width = 8.5,
-      height = 8
+      "ecis_age_60plus_directionality.csv"
     )
   }
 }
 
-# ============================================================
-# 4) Source coverage for Supplementary Table S0
-# ============================================================
+### Source coverage for Table 1 / Supplementary Table S1
 
 ecis_historical_country_coverage <- country_dictionary %>%
   dplyr::select(country, iso3, region) %>%
@@ -658,7 +636,7 @@ ecis_historical_country_coverage <- country_dictionary %>%
 
 write_table(
   ecis_historical_country_coverage,
-  "table_s0_ecis_historical_country_coverage.csv"
+  "ecis_historical_country_coverage.csv"
 )
 
 write_run_log(
@@ -667,7 +645,8 @@ write_run_log(
     paste0("Large ECIS historical file available: ", !is.na(path_ecis_large) && file.exists(path_ecis_large)),
     paste0("Country age-specific ECIS files found: ", length(ecis_age_files)),
     "Large-file selected-country rates are crude and used only as external historical context.",
-    "Age-specific country files are registry-level and used only as descriptive temporal triangulation."
+    "Age-specific country files are registry-level and used only as descriptive temporal triangulation.",
+    "Final ECIS historical figure is saved as figure_s17_ecis_selected_country_trends.pdf if the large ECIS file is available."
   )
 )
 

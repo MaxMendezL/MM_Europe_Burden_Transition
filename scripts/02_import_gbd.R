@@ -1,13 +1,9 @@
-# ============================================================
 # The shifting burden of multiple myeloma in Europe
 # 02. GBD data import
-# ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ============================================================
-# 1) Input
-# ============================================================
+### Input
 
 path_gbd <- find_first_file(c(
   here::here("data_raw", "gbd", "Dataset_complete.csv"),
@@ -21,21 +17,55 @@ message("Using GBD file: ", path_gbd)
 message("GBD raw rows: ", nrow(gbd_raw))
 message("GBD raw columns: ", paste(names(gbd_raw), collapse = ", "))
 
-# ============================================================
-# 2) Harmonise raw GBD export
-# ============================================================
+### Harmonise raw GBD export
 
 gbd_long_all <- tibble::tibble(
-  country_raw   = pick_first_existing(gbd_raw, c("location_name", "country", "location", "label"), "GBD raw"),
-  sex_raw       = pick_first_existing(gbd_raw, c("sex_name", "sex"), "GBD raw"),
-  age_group_raw = pick_first_existing(gbd_raw, c("age_name", "age_group", "age"), "GBD raw"),
-  year          = as.integer(pick_first_existing(gbd_raw, c("year", "year_id"), "GBD raw")),
-  cause_raw     = pick_first_existing(gbd_raw, c("cause_name", "cause"), "GBD raw"),
-  measure_raw   = pick_first_existing(gbd_raw, c("measure_name", "measure"), "GBD raw"),
-  metric_raw    = pick_first_existing(gbd_raw, c("metric_name", "metric"), "GBD raw"),
-  value         = safe_numeric(pick_first_existing(gbd_raw, c("val", "value"), "GBD raw")),
-  lower         = if ("lower" %in% names(gbd_raw)) safe_numeric(gbd_raw$lower) else NA_real_,
-  upper         = if ("upper" %in% names(gbd_raw)) safe_numeric(gbd_raw$upper) else NA_real_
+  country_raw = pick_first_existing(
+    gbd_raw,
+    c("location_name", "country", "location", "label"),
+    "GBD raw"
+  ),
+  sex_raw = pick_first_existing(
+    gbd_raw,
+    c("sex_name", "sex"),
+    "GBD raw"
+  ),
+  age_group_raw = pick_first_existing(
+    gbd_raw,
+    c("age_name", "age_group", "age"),
+    "GBD raw"
+  ),
+  year = as.integer(
+    pick_first_existing(
+      gbd_raw,
+      c("year", "year_id"),
+      "GBD raw"
+    )
+  ),
+  cause_raw = pick_first_existing(
+    gbd_raw,
+    c("cause_name", "cause"),
+    "GBD raw"
+  ),
+  measure_raw = pick_first_existing(
+    gbd_raw,
+    c("measure_name", "measure"),
+    "GBD raw"
+  ),
+  metric_raw = pick_first_existing(
+    gbd_raw,
+    c("metric_name", "metric"),
+    "GBD raw"
+  ),
+  value = safe_numeric(
+    pick_first_existing(
+      gbd_raw,
+      c("val", "value"),
+      "GBD raw"
+    )
+  ),
+  lower = if ("lower" %in% names(gbd_raw)) safe_numeric(gbd_raw$lower) else NA_real_,
+  upper = if ("upper" %in% names(gbd_raw)) safe_numeric(gbd_raw$upper) else NA_real_
 ) %>%
   dplyr::mutate(
     country = standardise_country_names(country_raw),
@@ -43,7 +73,8 @@ gbd_long_all <- tibble::tibble(
     age_group = standardise_age_group(age_group_raw),
     cause = dplyr::case_when(
       cause_raw %in% c("Multiple myeloma", "Myeloma") ~ "Multiple myeloma",
-      cause_raw %in% c("Chronic myeloid leukemia", "Chronic myeloid leukaemia") ~ "Chronic myeloid leukemia",
+      cause_raw %in% c("Chronic myeloid leukemia", "Chronic myeloid leukaemia") ~
+        "Chronic myeloid leukemia",
       cause_raw == "Pancreatic cancer" ~ "Pancreatic cancer",
       TRUE ~ as.character(cause_raw)
     ),
@@ -51,9 +82,7 @@ gbd_long_all <- tibble::tibble(
     metric = standardise_metric(metric_raw)
   )
 
-# ============================================================
-# 3) Source audit before applying project-country filter
-# ============================================================
+### Source audit before applying project-country filter
 
 gbd_location_audit <- gbd_long_all %>%
   dplyr::filter(
@@ -64,13 +93,14 @@ gbd_location_audit <- gbd_long_all %>%
   ) %>%
   dplyr::distinct(country, country_raw) %>%
   dplyr::left_join(
-    country_dictionary %>% dplyr::select(country, iso3, region),
+    country_dictionary %>%
+      dplyr::select(country, iso3, region),
     by = "country"
   ) %>%
   dplyr::mutate(
     in_project_dictionary = !is.na(iso3)
   ) %>%
-  dplyr::arrange(in_project_dictionary, country)
+  dplyr::arrange(dplyr::desc(in_project_dictionary), country)
 
 gbd_project_country_audit <- country_dictionary %>%
   dplyr::select(country, iso3, region) %>%
@@ -87,16 +117,15 @@ gbd_project_country_audit <- country_dictionary %>%
     by = "country"
   ) %>%
   dplyr::mutate(
-    gbd_available = dplyr::if_else(is.na(gbd_available), FALSE, gbd_available)
+    gbd_available = dplyr::if_else(
+      is.na(gbd_available),
+      FALSE,
+      gbd_available
+    )
   ) %>%
   dplyr::arrange(region, country)
 
-# ============================================================
-# 4) Primary GBD dataset
-# ============================================================
-# Primary analysis uses age-standardised GBD rates.
-# If number estimates are present in the same export, they are kept
-# for population-weighted sensitivity analyses.
+### Primary GBD dataset
 
 gbd_long <- gbd_long_all %>%
   dplyr::left_join(country_dictionary, by = "country") %>%
@@ -137,9 +166,7 @@ assert_year_range(
   data_name = "GBD long"
 )
 
-# ============================================================
-# 5) Availability tables
-# ============================================================
+### Availability tables
 
 gbd_measure_availability <- gbd_long %>%
   dplyr::count(measure, metric, sex, name = "n_rows") %>%
@@ -149,9 +176,7 @@ gbd_country_measure_availability <- gbd_long %>%
   dplyr::count(country, iso3, region, sex, measure, metric, name = "n_rows") %>%
   dplyr::arrange(region, country, sex, measure, metric)
 
-# ============================================================
-# 6) Pivot to wide format
-# ============================================================
+### Pivot to wide format
 
 gbd_wide <- gbd_long %>%
   dplyr::mutate(
@@ -173,7 +198,6 @@ gbd_wide <- gbd_long %>%
   ) %>%
   dplyr::arrange(country, sex, year)
 
-# Required rate columns for the primary analysis
 required_rate_cols <- c(
   "incidence_rate",
   "prevalence_rate",
@@ -189,7 +213,6 @@ required_rate_ui_cols <- paste0(
 )
 
 required_cols <- c(required_rate_cols, required_rate_ui_cols)
-
 missing_required_cols <- setdiff(required_cols, names(gbd_wide))
 
 if (length(missing_required_cols) > 0) {
@@ -204,7 +227,6 @@ for (nm in missing_required_cols) {
   gbd_wide[[nm]] <- NA_real_
 }
 
-# Optional number columns for population-weighted sensitivity
 optional_number_cols <- c(
   "incidence_number",
   "prevalence_number",
@@ -220,7 +242,6 @@ optional_number_ui_cols <- paste0(
 )
 
 optional_cols <- c(optional_number_cols, optional_number_ui_cols)
-
 missing_optional_cols <- setdiff(optional_cols, names(gbd_wide))
 
 for (nm in missing_optional_cols) {
@@ -231,9 +252,7 @@ number_metrics_available <- any(!is.na(gbd_wide$yll_number)) ||
   any(!is.na(gbd_wide$yld_number)) ||
   any(!is.na(gbd_wide$deaths_number))
 
-# ============================================================
-# 7) Derived variables
-# ============================================================
+### Derived variables
 
 gbd_master <- gbd_wide %>%
   add_burden_composition_metrics() %>%
@@ -244,12 +263,16 @@ gbd_master <- gbd_wide %>%
       NA_real_
     ),
     mortality_incidence_ratio_lower = dplyr::if_else(
-      !is.na(deaths_rate_lower) & !is.na(incidence_rate_upper) & incidence_rate_upper > 0,
+      !is.na(deaths_rate_lower) &
+        !is.na(incidence_rate_upper) &
+        incidence_rate_upper > 0,
       deaths_rate_lower / incidence_rate_upper,
       NA_real_
     ),
     mortality_incidence_ratio_upper = dplyr::if_else(
-      !is.na(deaths_rate_upper) & !is.na(incidence_rate_lower) & incidence_rate_lower > 0,
+      !is.na(deaths_rate_upper) &
+        !is.na(incidence_rate_lower) &
+        incidence_rate_lower > 0,
       deaths_rate_upper / incidence_rate_lower,
       NA_real_
     ),
@@ -260,47 +283,11 @@ gbd_master <- gbd_wide %>%
       TRUE ~ NA_character_
     )
   ) %>%
+  ensure_yll_yld_ratio_aliases() %>%
   dplyr::arrange(country, sex, year)
 
-# Population proxy is available only if number estimates are present.
-# population_proxy = count / rate * 100000
-if (number_metrics_available) {
-  gbd_master <- gbd_master %>%
-    dplyr::mutate(
-      pop_from_yll = dplyr::if_else(
-        !is.na(yll_number) & !is.na(yll_rate) & yll_rate > 0,
-        yll_number / yll_rate * 100000,
-        NA_real_
-      ),
-      pop_from_yld = dplyr::if_else(
-        !is.na(yld_number) & !is.na(yld_rate) & yld_rate > 0,
-        yld_number / yld_rate * 100000,
-        NA_real_
-      ),
-      pop_from_deaths = dplyr::if_else(
-        !is.na(deaths_number) & !is.na(deaths_rate) & deaths_rate > 0,
-        deaths_number / deaths_rate * 100000,
-        NA_real_
-      )
-    ) %>%
-    dplyr::rowwise() %>%
-    dplyr::mutate(
-      population_proxy = {
-        x <- c(pop_from_yll, pop_from_yld, pop_from_deaths)
-        if (all(is.na(x))) NA_real_ else stats::median(x, na.rm = TRUE)
-      }
-    ) %>%
-    dplyr::ungroup()
-} else {
-  gbd_master <- gbd_master %>%
-    dplyr::mutate(
-      pop_from_yll = NA_real_,
-      pop_from_yld = NA_real_,
-      pop_from_deaths = NA_real_,
-      population_proxy = NA_real_
-    )
-  
-  message("GBD number estimates not available. Population-weighted sensitivity will be skipped unless population data are added later.")
+if (!number_metrics_available) {
+  message("GBD number estimates were not available in this export.")
 }
 
 assert_unique_keys(
@@ -309,9 +296,7 @@ assert_unique_keys(
   data_name = "GBD master"
 )
 
-# ============================================================
-# 8) Coverage summary
-# ============================================================
+### Coverage summary
 
 gbd_country_sex_year_coverage <- gbd_master %>%
   dplyr::group_by(country, iso3, region, sex) %>%
@@ -334,7 +319,8 @@ gbd_country_coverage <- gbd_country_sex_year_coverage %>%
     .groups = "drop"
   ) %>%
   dplyr::right_join(
-    country_dictionary %>% dplyr::select(country, iso3, region),
+    country_dictionary %>%
+      dplyr::select(country, iso3, region),
     by = c("country", "iso3", "region")
   ) %>%
   dplyr::mutate(
@@ -343,13 +329,15 @@ gbd_country_coverage <- gbd_country_sex_year_coverage %>%
       is.na(all_sex_strata_complete),
       FALSE,
       all_sex_strata_complete
+    ),
+    notes = dplyr::case_when(
+      !gbd_available ~ "No complete GBD estimates in downloaded primary dataset",
+      TRUE ~ NA_character_
     )
   ) %>%
   dplyr::arrange(region, country)
 
-# ============================================================
-# 9) Derived-ratio uncertainty note
-# ============================================================
+### Derived-ratio uncertainty note
 
 gbd_uncertainty_note <- tibble::tibble(
   variable = c(
@@ -379,9 +367,7 @@ gbd_uncertainty_note <- tibble::tibble(
   caveat = "Approximate uncertainty range derived from GBD lower and upper bounds. Draw-level uncertainty propagation would be preferable if GBD draws are available."
 )
 
-# ============================================================
-# 10) Source summary for manuscript
-# ============================================================
+### Source summary
 
 gbd_source_summary <- tibble::tibble(
   item = c(
@@ -412,9 +398,7 @@ gbd_source_summary <- tibble::tibble(
   )
 )
 
-# ============================================================
-# 11) Save
-# ============================================================
+### Save
 
 readr::write_csv(
   gbd_long,
@@ -443,17 +427,17 @@ write_table(
 
 write_table(
   gbd_country_coverage,
-  "table_s0_gbd_country_coverage.csv"
+  "gbd_country_coverage.csv"
 )
 
 write_table(
   gbd_location_audit,
-  "table_s0_gbd_location_audit.csv"
+  "gbd_location_audit.csv"
 )
 
 write_table(
   gbd_project_country_audit,
-  "table_s0_gbd_project_country_audit.csv"
+  "gbd_project_country_audit.csv"
 )
 
 write_table(
@@ -472,7 +456,8 @@ write_run_log(
     paste0("Input file: ", path_gbd),
     paste0("Rows after primary GBD filter: ", nrow(gbd_long)),
     paste0("Countries with GBD estimates: ", sum(gbd_country_coverage$gbd_available, na.rm = TRUE)),
-    paste0("GBD number metrics available: ", ifelse(number_metrics_available, "Yes", "No"))
+    paste0("GBD number metrics available: ", ifelse(number_metrics_available, "Yes", "No")),
+    "yll_yld_ratio is the canonical burden-composition ratio; fatal_to_chronic_ratio is kept only as a legacy alias."
   )
 )
 

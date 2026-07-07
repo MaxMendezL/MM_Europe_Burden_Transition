@@ -1,18 +1,24 @@
-# ============================================================
 # The shifting burden of multiple myeloma in Europe
 # 03. GLOBOCAN and ECIS import
-# ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ============================================================
-# 1) GLOBOCAN 2022
-# ============================================================
+### Helpers
+
+find_optional_file <- function(candidates) {
+  existing <- candidates[file.exists(candidates)]
+  
+  if (length(existing) == 0) {
+    return(NA_character_)
+  }
+  
+  existing[[1]]
+}
 
 parse_globocan_file <- function(path, sex_label, outcome = c("incidence", "mortality")) {
   outcome <- match.arg(outcome)
   
-  if (!file.exists(path)) {
+  if (is.na(path) || !file.exists(path)) {
     stop("GLOBOCAN file not found: ", path, call. = FALSE)
   }
   
@@ -76,7 +82,8 @@ parse_globocan_file <- function(path, sex_label, outcome = c("incidence", "morta
     ui_high = safe_numeric(ui_high_raw),
     asr = safe_numeric(asr_raw),
     crude_rate = safe_numeric(crude_rate_raw),
-    cumulative_risk = safe_numeric(cumulative_risk_raw)
+    cumulative_risk = safe_numeric(cumulative_risk_raw),
+    source_file = basename(path)
   ) %>%
     dplyr::left_join(
       country_dictionary %>%
@@ -90,7 +97,7 @@ parse_globocan_file <- function(path, sex_label, outcome = c("incidence", "morta
     dplyr::filter(in_project_dictionary) %>%
     dplyr::select(
       iso3, country, region, sex,
-      count, ui_low, ui_high, asr, crude_rate, cumulative_risk
+      count, ui_low, ui_high, asr, crude_rate, cumulative_risk, source_file
     )
   
   if (outcome == "incidence") {
@@ -101,7 +108,8 @@ parse_globocan_file <- function(path, sex_label, outcome = c("incidence", "morta
         incidence_ui_high = ui_high,
         incidence_asr = asr,
         incidence_crude_rate = crude_rate,
-        incidence_cumulative_risk = cumulative_risk
+        incidence_cumulative_risk = cumulative_risk,
+        incidence_source_file = source_file
       )
   }
   
@@ -113,16 +121,15 @@ parse_globocan_file <- function(path, sex_label, outcome = c("incidence", "morta
         mortality_ui_high = ui_high,
         mortality_asr = asr,
         mortality_crude_rate = crude_rate,
-        mortality_cumulative_risk = cumulative_risk
+        mortality_cumulative_risk = cumulative_risk,
+        mortality_source_file = source_file
       )
   }
   
   out
 }
 
-# ============================================================
-# 2) Locate GLOBOCAN files
-# ============================================================
+### Locate GLOBOCAN files
 
 path_inc_both <- find_first_file(c(
   here::here("data_raw", "globocan", "dataset-inc-both-sexes-in-2022-multiple-myeloma.csv"),
@@ -134,28 +141,28 @@ path_mort_both <- find_first_file(c(
   here::here("data_raw", "dataset-mort-both-sexes-in-2022-multiple-myeloma.csv")
 ))
 
-path_inc_male <- find_first_file(c(
+path_inc_male <- find_optional_file(c(
   here::here("data_raw", "globocan", "dataset-inc-male-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "globocan", "dataset-inc-males-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-inc-male-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-inc-males-in-2022-multiple-myeloma.csv")
 ))
 
-path_inc_female <- find_first_file(c(
+path_inc_female <- find_optional_file(c(
   here::here("data_raw", "globocan", "dataset-inc-female-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "globocan", "dataset-inc-females-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-inc-female-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-inc-females-in-2022-multiple-myeloma.csv")
 ))
 
-path_mort_male <- find_first_file(c(
+path_mort_male <- find_optional_file(c(
   here::here("data_raw", "globocan", "dataset-mort-male-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "globocan", "dataset-mort-males-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-mort-male-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-mort-males-in-2022-multiple-myeloma.csv")
 ))
 
-path_mort_female <- find_first_file(c(
+path_mort_female <- find_optional_file(c(
   here::here("data_raw", "globocan", "dataset-mort-female-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "globocan", "dataset-mort-females-in-2022-multiple-myeloma.csv"),
   here::here("data_raw", "dataset-mort-female-in-2022-multiple-myeloma.csv"),
@@ -172,6 +179,8 @@ globocan_file_log <- tibble::tibble(
     "mortality_male",
     "mortality_female"
   ),
+  sex = c("Both", "Both", "Male", "Female", "Male", "Female"),
+  outcome = c("incidence", "mortality", "incidence", "incidence", "mortality", "mortality"),
   path = c(
     path_inc_both,
     path_mort_both,
@@ -179,32 +188,47 @@ globocan_file_log <- tibble::tibble(
     path_inc_female,
     path_mort_male,
     path_mort_female
-  ),
-  file_exists = file.exists(path)
-)
+  )
+) %>%
+  dplyr::mutate(
+    file_exists = !is.na(path) & file.exists(path),
+    required_for_primary_concordance = sex == "Both"
+  )
 
-if (any(!globocan_file_log$file_exists)) {
+if (any(globocan_file_log$required_for_primary_concordance & !globocan_file_log$file_exists)) {
   stop(
-    "One or more required GLOBOCAN files are missing: ",
-    paste(globocan_file_log$dataset[!globocan_file_log$file_exists], collapse = ", "),
+    "Required both-sex GLOBOCAN files are missing: ",
+    paste(
+      globocan_file_log$dataset[
+        globocan_file_log$required_for_primary_concordance &
+          !globocan_file_log$file_exists
+      ],
+      collapse = ", "
+    ),
     call. = FALSE
   )
 }
 
-# ============================================================
-# 3) Parse GLOBOCAN files
-# ============================================================
+### Parse GLOBOCAN files
 
-globocan_incidence <- dplyr::bind_rows(
-  parse_globocan_file(path_inc_both, sex_label = "Both", outcome = "incidence"),
-  parse_globocan_file(path_inc_male, sex_label = "Male", outcome = "incidence"),
-  parse_globocan_file(path_inc_female, sex_label = "Female", outcome = "incidence")
+globocan_incidence_specs <- globocan_file_log %>%
+  dplyr::filter(outcome == "incidence", file_exists) %>%
+  dplyr::select(sex, path)
+
+globocan_mortality_specs <- globocan_file_log %>%
+  dplyr::filter(outcome == "mortality", file_exists) %>%
+  dplyr::select(sex, path)
+
+globocan_incidence <- purrr::map2_dfr(
+  globocan_incidence_specs$path,
+  globocan_incidence_specs$sex,
+  ~ parse_globocan_file(.x, sex_label = .y, outcome = "incidence")
 )
 
-globocan_mortality <- dplyr::bind_rows(
-  parse_globocan_file(path_mort_both, sex_label = "Both", outcome = "mortality"),
-  parse_globocan_file(path_mort_male, sex_label = "Male", outcome = "mortality"),
-  parse_globocan_file(path_mort_female, sex_label = "Female", outcome = "mortality")
+globocan_mortality <- purrr::map2_dfr(
+  globocan_mortality_specs$path,
+  globocan_mortality_specs$sex,
+  ~ parse_globocan_file(.x, sex_label = .y, outcome = "mortality")
 )
 
 assert_unique_keys(
@@ -258,7 +282,8 @@ globocan_coverage <- globocan_2022 %>%
     n_with_mortality = sum(has_mortality, na.rm = TRUE),
     n_complete_incidence_mortality = sum(has_incidence & has_mortality, na.rm = TRUE),
     .groups = "drop"
-  )
+  ) %>%
+  dplyr::arrange(sex)
 
 globocan_country_coverage <- country_dictionary %>%
   dplyr::select(country, iso3, region) %>%
@@ -269,7 +294,7 @@ globocan_country_coverage <- country_dictionary %>%
         globocan_sexes_available = paste(sort(unique(sex)), collapse = "; "),
         globocan_has_incidence = any(has_incidence, na.rm = TRUE),
         globocan_has_mortality = any(has_mortality, na.rm = TRUE),
-        globocan_has_both = any(has_incidence & has_mortality, na.rm = TRUE),
+        globocan_has_both = any(sex == "Both" & has_incidence & has_mortality, na.rm = TRUE),
         .groups = "drop"
       ),
     by = c("country", "iso3", "region")
@@ -282,9 +307,7 @@ globocan_country_coverage <- country_dictionary %>%
   ) %>%
   dplyr::arrange(region, country)
 
-# ============================================================
-# 4) ECIS 2020 prevalence
-# ============================================================
+### ECIS 2020 prevalence
 
 ecis_root <- dplyr::case_when(
   fs::dir_exists(here::here("data_raw", "ecis")) ~ here::here("data_raw", "ecis"),
@@ -390,7 +413,8 @@ ecis_prevalence_2020 <- tibble::tibble(
   population = safe_numeric(ecis_population_raw)
 ) %>%
   dplyr::left_join(
-    country_dictionary %>% dplyr::select(country, iso3, region),
+    country_dictionary %>%
+      dplyr::select(country, iso3, region),
     by = "country"
   ) %>%
   dplyr::filter(!is.na(iso3)) %>%
@@ -454,9 +478,7 @@ ecis_country_coverage <- country_dictionary %>%
   ) %>%
   dplyr::arrange(region, country)
 
-# ============================================================
-# 5) External-source provenance
-# ============================================================
+### External-source provenance
 
 external_source_provenance <- dplyr::bind_rows(
   globocan_file_log %>%
@@ -467,7 +489,18 @@ external_source_provenance <- dplyr::bind_rows(
   ecis_file_log %>%
     dplyr::mutate(
       year = 2020L,
+      sex = "Both",
+      outcome = "prevalence",
       purpose = "External-source concordance for prevalence"
+    ) %>%
+    dplyr::select(
+      source,
+      dataset,
+      sex,
+      outcome,
+      path,
+      file_exists,
+      dplyr::everything()
     )
 )
 
@@ -512,9 +545,9 @@ external_source_coverage_by_country <- country_dictionary %>%
 
 external_source_summary <- tibble::tibble(
   item = c(
-    "GLOBOCAN country rows",
+    "GLOBOCAN countries",
     "GLOBOCAN country-sex rows",
-    "GLOBOCAN countries with incidence and mortality",
+    "GLOBOCAN countries with both-sex incidence and mortality",
     "ECIS prevalence countries",
     "ECIS countries with age-standardised prevalence"
   ),
@@ -527,9 +560,7 @@ external_source_summary <- tibble::tibble(
   )
 )
 
-# ============================================================
-# 6) Save
-# ============================================================
+### Save
 
 readr::write_csv(
   globocan_2022,
@@ -548,12 +579,12 @@ write_table(
 
 write_table(
   globocan_coverage,
-  "globocan_country_coverage.csv"
+  "globocan_coverage.csv"
 )
 
 write_table(
   globocan_country_coverage,
-  "table_s0_globocan_country_coverage.csv"
+  "globocan_country_coverage.csv"
 )
 
 write_table(
@@ -568,12 +599,12 @@ write_table(
 
 write_table(
   ecis_coverage,
-  "ecis_country_coverage.csv"
+  "ecis_coverage.csv"
 )
 
 write_table(
   ecis_country_coverage,
-  "table_s0_ecis_country_coverage.csv"
+  "ecis_country_coverage.csv"
 )
 
 write_table(
@@ -583,7 +614,7 @@ write_table(
 
 write_table(
   external_source_coverage_by_country,
-  "table_s0_external_source_coverage_by_country.csv"
+  "external_source_coverage_by_country.csv"
 )
 
 write_table(
@@ -595,7 +626,7 @@ write_run_log(
   script_name = "03_import_globocan_ecis_prevalence.R",
   notes = c(
     paste0("GLOBOCAN country-sex rows: ", nrow(globocan_2022)),
-    paste0("GLOBOCAN countries with incidence and mortality: ", sum(external_source_coverage_by_country$globocan_has_both, na.rm = TRUE)),
+    paste0("GLOBOCAN countries with both-sex incidence and mortality: ", sum(external_source_coverage_by_country$globocan_has_both, na.rm = TRUE)),
     paste0("ECIS prevalence countries: ", nrow(ecis_prevalence_2020)),
     paste0("ECIS countries with age-standardised prevalence: ", sum(external_source_coverage_by_country$ecis_has_prevalence_asr, na.rm = TRUE))
   )

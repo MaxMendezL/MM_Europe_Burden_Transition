@@ -1,244 +1,52 @@
-# ============================================================
 # The shifting burden of multiple myeloma in Europe
 # 07. Extract headline numbers for manuscript
-# ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ============================================================
-# 1) Paths
-# ============================================================
+### Helpers
 
-path_europe <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_europe_overall_trends.csv")) ~
-    here::here("outputs", "tables", "table_europe_overall_trends.csv"),
-  file.exists(here::here("outputs", "tables", "europe_overall_average_country_both.csv")) ~
-    here::here("outputs", "tables", "europe_overall_average_country_both.csv"),
-  TRUE ~ NA_character_
-)
-
-path_region <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_region_summary_2000_2022.csv")) ~
-    here::here("outputs", "tables", "table_region_summary_2000_2022.csv"),
-  file.exists(here::here("outputs", "tables", "table_1_region_summary_2000_2022.csv")) ~
-    here::here("outputs", "tables", "table_1_region_summary_2000_2022.csv"),
-  TRUE ~ NA_character_
-)
-
-path_country <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_country_change_2000_2022.csv")) ~
-    here::here("outputs", "tables", "table_country_change_2000_2022.csv"),
-  file.exists(here::here("outputs", "tables", "country_change_2000_2022.csv")) ~
-    here::here("outputs", "tables", "country_change_2000_2022.csv"),
-  TRUE ~ NA_character_
-)
-
-path_model <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_mixed_model_fixed_effects.csv")) ~
-    here::here("outputs", "tables", "table_mixed_model_fixed_effects.csv"),
-  file.exists(here::here("outputs", "tables", "table_2_model_fixed_effects.csv")) ~
-    here::here("outputs", "tables", "table_2_model_fixed_effects.csv"),
-  TRUE ~ NA_character_
-)
-
-path_concordance <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_gbd_globocan_concordance_stats.csv")) ~
-    here::here("outputs", "tables", "table_gbd_globocan_concordance_stats.csv"),
-  file.exists(here::here("outputs", "tables", "gbd_globocan_source_concordance_stats_2022.csv")) ~
-    here::here("outputs", "tables", "gbd_globocan_source_concordance_stats_2022.csv"),
-  TRUE ~ NA_character_
-)
-
-path_ecis <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_ecis_prevalence_concordance_stats.csv")) ~
-    here::here("outputs", "tables", "table_ecis_prevalence_concordance_stats.csv"),
-  file.exists(here::here("outputs", "tables", "prevalence_concordance_stats_2020.csv")) ~
-    here::here("outputs", "tables", "prevalence_concordance_stats_2020.csv"),
-  TRUE ~ NA_character_
-)
-
-path_joinpoint <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_joinpoint_breaks.csv")) ~
-    here::here("outputs", "tables", "table_joinpoint_breaks.csv"),
-  file.exists(here::here("outputs", "tables", "joinpoint_breaks_europe_overall.csv")) ~
-    here::here("outputs", "tables", "joinpoint_breaks_europe_overall.csv"),
-  TRUE ~ NA_character_
-)
-
-path_sii <- here::here("outputs", "tables", "table_s_sii_by_year.csv")
-path_sii_gdp <- here::here("outputs", "tables", "table_s_sii_gdp_by_year.csv")
-
-path_sex_summary <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_sex_summary_2000_2022.csv")) ~
-    here::here("outputs", "tables", "table_sex_summary_2000_2022.csv"),
-  file.exists(here::here("outputs", "tables", "table_s_sex_summary_2000_2022.csv")) ~
-    here::here("outputs", "tables", "table_s_sex_summary_2000_2022.csv"),
-  TRUE ~ NA_character_
-)
-
-path_sex_gap_summary <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_sex_east_west_gap_summary.csv")) ~
-    here::here("outputs", "tables", "table_sex_east_west_gap_summary.csv"),
-  file.exists(here::here("outputs", "tables", "table_s_sex_east_west_gap_2000_2022.csv")) ~
-    here::here("outputs", "tables", "table_s_sex_east_west_gap_2000_2022.csv"),
-  TRUE ~ NA_character_
-)
-
-path_sex_model_terms <- dplyr::case_when(
-  file.exists(here::here("outputs", "tables", "table_sex_model_terms.csv")) ~
-    here::here("outputs", "tables", "table_sex_model_terms.csv"),
-  file.exists(here::here("outputs", "tables", "table_s_sex_model_terms.csv")) ~
-    here::here("outputs", "tables", "table_s_sex_model_terms.csv"),
-  TRUE ~ NA_character_
-)
-
-path_overall_change <- here::here("outputs", "tables", "table_overall_ratio_change.csv")
-path_leave_one_out <- here::here("outputs", "tables", "table_s_leave_one_country_out.csv")
-path_weighting <- here::here("outputs", "tables", "table_s_weighting_sensitivity.csv")
-path_simulated_ui <- here::here("outputs", "tables", "table_s_simulated_ratio_uncertainty.csv")
-path_burden_shares <- here::here("outputs", "tables", "table_s_burden_share_trends.csv")
-path_comparator <- here::here("outputs", "tables", "table_s_context_comparator_summary.csv")
-path_source_availability <- here::here("outputs", "tables", "table_s0_source_availability.csv")
-
-required <- c(
-  path_europe,
-  path_region,
-  path_country,
-  path_model,
-  path_concordance,
-  path_ecis
-)
-
-missing_required <- required[is.na(required) | !file.exists(required)]
-
-if (length(missing_required) > 0) {
-  stop(
-    "Run script 06_analysis_main.R first.\nMissing:\n",
-    paste(missing_required, collapse = "\n"),
-    call. = FALSE
-  )
+first_existing_path <- function(candidates, required = FALSE, label = "file") {
+  candidates <- candidates[!is.na(candidates)]
+  existing <- candidates[file.exists(candidates)]
+  
+  if (length(existing) > 0) {
+    return(existing[[1]])
+  }
+  
+  if (required) {
+    stop(
+      "Required ", label, " not found. Checked:\n",
+      paste(candidates, collapse = "\n"),
+      call. = FALSE
+    )
+  }
+  
+  NA_character_
 }
 
-# ============================================================
-# 2) Load
-# ============================================================
-
-europe_overall <- readr::read_csv(path_europe, show_col_types = FALSE) %>%
-  janitor::clean_names()
-
-region_summary <- readr::read_csv(path_region, show_col_types = FALSE) %>%
-  janitor::clean_names()
-
-country_change <- readr::read_csv(path_country, show_col_types = FALSE) %>%
-  janitor::clean_names()
-
-model_fixed <- readr::read_csv(path_model, show_col_types = FALSE) %>%
-  janitor::clean_names()
-
-source_concordance <- readr::read_csv(path_concordance, show_col_types = FALSE) %>%
-  janitor::clean_names()
-
-ecis_concordance <- readr::read_csv(path_ecis, show_col_types = FALSE) %>%
-  janitor::clean_names() %>%
-  dplyr::slice(1)
-
-joinpoint <- if (!is.na(path_joinpoint) && file.exists(path_joinpoint)) {
-  readr::read_csv(path_joinpoint, show_col_types = FALSE) %>%
+read_required_csv <- function(path, label) {
+  if (is.na(path) || !file.exists(path)) {
+    stop("Missing required ", label, ": ", path, call. = FALSE)
+  }
+  
+  readr::read_csv(path, show_col_types = FALSE) %>%
     janitor::clean_names()
-} else {
-  NULL
 }
 
-sii_table <- if (file.exists(path_sii)) {
-  readr::read_csv(path_sii, show_col_types = FALSE) %>%
+read_optional_csv <- function(path) {
+  if (is.na(path) || !file.exists(path)) {
+    return(NULL)
+  }
+  
+  readr::read_csv(path, show_col_types = FALSE) %>%
     janitor::clean_names()
-} else {
-  NULL
 }
-
-sii_gdp_table <- if (file.exists(path_sii_gdp)) {
-  readr::read_csv(path_sii_gdp, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-sex_summary <- if (!is.na(path_sex_summary) && file.exists(path_sex_summary)) {
-  readr::read_csv(path_sex_summary, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-sex_gap_summary <- if (!is.na(path_sex_gap_summary) && file.exists(path_sex_gap_summary)) {
-  readr::read_csv(path_sex_gap_summary, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-sex_model_terms <- if (!is.na(path_sex_model_terms) && file.exists(path_sex_model_terms)) {
-  readr::read_csv(path_sex_model_terms, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-overall_change <- if (file.exists(path_overall_change)) {
-  readr::read_csv(path_overall_change, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-leave_one_out <- if (file.exists(path_leave_one_out)) {
-  readr::read_csv(path_leave_one_out, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-weighting_sensitivity <- if (file.exists(path_weighting)) {
-  readr::read_csv(path_weighting, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-simulated_ui <- if (file.exists(path_simulated_ui)) {
-  readr::read_csv(path_simulated_ui, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-burden_shares <- if (file.exists(path_burden_shares)) {
-  readr::read_csv(path_burden_shares, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-comparator_summary <- if (file.exists(path_comparator)) {
-  readr::read_csv(path_comparator, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-source_availability <- if (file.exists(path_source_availability)) {
-  readr::read_csv(path_source_availability, show_col_types = FALSE) %>%
-    janitor::clean_names()
-} else {
-  NULL
-}
-
-# ============================================================
-# 3) Helpers
-# ============================================================
 
 fmt <- function(x, digits = 2) {
-  if (length(x) == 0 || all(is.na(x))) return("NA")
+  if (length(x) == 0 || all(is.na(x))) {
+    return("NA")
+  }
+  
   format(round(as.numeric(x[1]), digits), nsmall = digits, trim = TRUE)
 }
 
@@ -248,8 +56,26 @@ fmt3 <- function(x) fmt(x, 3)
 
 pick_col <- function(data, choices) {
   found <- choices[choices %in% names(data)]
-  if (length(found) == 0) return(NA_character_)
+  
+  if (length(found) == 0) {
+    return(NA_character_)
+  }
+  
   found[[1]]
+}
+
+pull_first <- function(data, col) {
+  if (is.null(data) || is.na(col) || !col %in% names(data) || nrow(data) == 0) {
+    return(NA_real_)
+  }
+  
+  out <- data[[col]]
+  
+  if (length(out) == 0) {
+    NA_real_
+  } else {
+    out[[1]]
+  }
 }
 
 get_year_row <- function(data, year_value) {
@@ -258,20 +84,41 @@ get_year_row <- function(data, year_value) {
     dplyr::slice(1)
 }
 
-get_region_value <- function(region_name, variable_name) {
-  if (!variable_name %in% names(region_summary)) return(NA_real_)
+get_region_value <- function(region_summary, region_name, variable_name) {
+  if (!variable_name %in% names(region_summary)) {
+    return(NA_real_)
+  }
   
   out <- region_summary %>%
     dplyr::filter(region == region_name) %>%
     dplyr::pull(.data[[variable_name]])
   
-  if (length(out) == 0) NA_real_ else out[1]
+  if (length(out) == 0) {
+    NA_real_
+  } else {
+    out[[1]]
+  }
 }
 
-get_model_row <- function(term_name) {
-  model_fixed %>%
+get_model_value <- function(model_table, term_name, variable_name) {
+  if (
+    is.null(model_table) ||
+    !"term" %in% names(model_table) ||
+    !variable_name %in% names(model_table)
+  ) {
+    return(NA_real_)
+  }
+  
+  out <- model_table %>%
     dplyr::filter(term == term_name) %>%
-    dplyr::slice(1)
+    dplyr::slice(1) %>%
+    dplyr::pull(.data[[variable_name]])
+  
+  if (length(out) == 0) {
+    NA_real_
+  } else {
+    out[[1]]
+  }
 }
 
 add_key <- function(section, metric, value, interpretation) {
@@ -283,9 +130,184 @@ add_key <- function(section, metric, value, interpretation) {
   )
 }
 
-# ============================================================
-# 4) Harmonise key columns
-# ============================================================
+### Paths
+
+path_europe <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_europe_overall_trends.csv"),
+    here::here("outputs", "tables", "europe_overall_average_country_both.csv")
+  ),
+  required = TRUE,
+  label = "Europe-wide trend table"
+)
+
+path_region <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s3_regional_summary_2000_2022.csv"),
+    here::here("outputs", "tables", "table_region_summary_2000_2022.csv"),
+    here::here("outputs", "tables", "table_1_region_summary_2000_2022.csv")
+  ),
+  required = TRUE,
+  label = "regional summary table"
+)
+
+path_country <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_country_change_2000_2022.csv"),
+    here::here("outputs", "tables", "country_change_2000_2022.csv")
+  ),
+  required = TRUE,
+  label = "country change table"
+)
+
+path_model <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s8_mixed_model_fixed_effects.csv"),
+    here::here("outputs", "tables", "table_mixed_model_fixed_effects.csv"),
+    here::here("outputs", "tables", "table_2_model_fixed_effects.csv")
+  ),
+  required = TRUE,
+  label = "mixed model table"
+)
+
+path_log_model <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s9_log_scale_mixed_model_fixed_effects.csv"),
+    here::here("outputs", "tables", "table_log_mixed_model_fixed_effects.csv")
+  ),
+  required = FALSE,
+  label = "log-scale mixed model table"
+)
+
+path_external_concordance <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s12_external_source_concordance_statistics.csv"),
+    here::here("outputs", "tables", "table_gbd_globocan_concordance_stats.csv"),
+    here::here("outputs", "tables", "gbd_globocan_source_concordance_stats_2022.csv")
+  ),
+  required = TRUE,
+  label = "external-source concordance table"
+)
+
+path_ecis_legacy <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_ecis_prevalence_concordance_stats.csv"),
+    here::here("outputs", "tables", "prevalence_concordance_stats_2020.csv")
+  ),
+  required = FALSE,
+  label = "legacy ECIS concordance table"
+)
+
+path_sii <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s5_health_expenditure_inequality_metrics.csv"),
+    here::here("outputs", "tables", "table_s_sii_by_year.csv"),
+    here::here("outputs", "tables", "table_inequality_full_sii_rii.csv")
+  ),
+  required = FALSE,
+  label = "health-expenditure inequality table"
+)
+
+path_sex_summary <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s7_sex_specific_summary_2000_2022.csv"),
+    here::here("outputs", "tables", "table_sex_summary_2000_2022.csv")
+  ),
+  required = FALSE,
+  label = "sex-specific summary table"
+)
+
+path_leave_one_out <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s10_leave_one_country_out.csv"),
+    here::here("outputs", "tables", "table_s_leave_one_country_out.csv")
+  ),
+  required = FALSE,
+  label = "leave-one-country-out table"
+)
+
+path_simulated_ui <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s11_simulated_ratio_uncertainty.csv"),
+    here::here("outputs", "tables", "table_s_simulated_ratio_uncertainty.csv")
+  ),
+  required = FALSE,
+  label = "simulated uncertainty table"
+)
+
+path_ratio_estimand <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s_ratio_estimand_sensitivity.csv"),
+    here::here("outputs", "tables", "table_s12_ratio_estimand_sensitivity.csv")
+  ),
+  required = FALSE,
+  label = "ratio estimand sensitivity table"
+)
+
+path_comparator <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s2_comparator_cancer_summary_2000_2022.csv"),
+    here::here("outputs", "tables", "table_s_context_comparator_summary.csv")
+  ),
+  required = FALSE,
+  label = "comparator cancer table"
+)
+
+path_source_availability <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_s1_country_inclusion_source_availability.csv"),
+    here::here("outputs", "tables", "table_s0_source_availability.csv")
+  ),
+  required = FALSE,
+  label = "source availability table"
+)
+
+path_health_exp_corr <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_health_expenditure_correlation_2022.csv")
+  ),
+  required = FALSE,
+  label = "health-expenditure correlation table"
+)
+
+path_health_exp_lm <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_health_expenditure_lm_2022.csv")
+  ),
+  required = FALSE,
+  label = "health-expenditure regression table"
+)
+
+path_gdp_corr <- first_existing_path(
+  c(
+    here::here("outputs", "tables", "table_gdp_correlation_2022.csv")
+  ),
+  required = FALSE,
+  label = "GDP correlation table"
+)
+
+### Load data
+
+europe_overall <- read_required_csv(path_europe, "Europe-wide trend table")
+region_summary <- read_required_csv(path_region, "regional summary table")
+country_change <- read_required_csv(path_country, "country change table")
+model_fixed <- read_required_csv(path_model, "mixed model table")
+external_concordance <- read_required_csv(path_external_concordance, "external-source concordance table")
+
+model_log <- read_optional_csv(path_log_model)
+ecis_legacy <- read_optional_csv(path_ecis_legacy)
+sii_table <- read_optional_csv(path_sii)
+sex_summary <- read_optional_csv(path_sex_summary)
+leave_one_out <- read_optional_csv(path_leave_one_out)
+simulated_ui <- read_optional_csv(path_simulated_ui)
+ratio_estimand <- read_optional_csv(path_ratio_estimand)
+comparator_summary <- read_optional_csv(path_comparator)
+source_availability <- read_optional_csv(path_source_availability)
+health_exp_corr <- read_optional_csv(path_health_exp_corr)
+health_exp_lm <- read_optional_csv(path_health_exp_lm)
+gdp_corr <- read_optional_csv(path_gdp_corr)
+
+### Harmonise key columns
 
 ratio_col <- pick_col(
   europe_overall,
@@ -306,6 +328,10 @@ country_change_col <- pick_col(
   c("change_yll_yld_ratio", "change_fatal_to_chronic_ratio")
 )
 
+if (is.na(country_change_col)) {
+  stop("No country-level YLL:YLD change column found in country_change.", call. = FALSE)
+}
+
 country_ratio_2000_col <- pick_col(
   country_change,
   c("yll_yld_ratio_2000", "fatal_to_chronic_ratio_2000")
@@ -316,13 +342,12 @@ country_ratio_2022_col <- pick_col(
   c("yll_yld_ratio_2022", "fatal_to_chronic_ratio_2022")
 )
 
-if (is.na(country_change_col)) {
-  stop("No country change column found in country_change.", call. = FALSE)
-}
+external_metric_col <- pick_col(external_concordance, c("metric"))
+external_pearson_col <- pick_col(external_concordance, c("pearson_r"))
+external_spearman_col <- pick_col(external_concordance, c("spearman_rho"))
+external_n_col <- pick_col(external_concordance, c("n_countries"))
 
-# ============================================================
-# 5) Core numbers
-# ============================================================
+### Core numbers
 
 europe_2000 <- get_year_row(europe_overall, 2000)
 europe_2022 <- get_year_row(europe_overall, 2022)
@@ -350,39 +375,138 @@ europe_ratio_abs_change <- europe_ratio_2022 - europe_ratio_2000
 europe_ratio_pct_change <- 100 * europe_ratio_abs_change / europe_ratio_2000
 europe_ratio_normalised_2022 <- europe_ratio_2022 / europe_ratio_2000
 
-eastern_2000 <- get_region_value("Eastern Europe", "ratio_2000")
-eastern_2022 <- get_region_value("Eastern Europe", "ratio_2022")
-western_2000 <- get_region_value("Western Europe", "ratio_2000")
-western_2022 <- get_region_value("Western Europe", "ratio_2022")
+eastern_2000 <- get_region_value(region_summary, "Eastern Europe", "ratio_2000")
+eastern_2022 <- get_region_value(region_summary, "Eastern Europe", "ratio_2022")
+southern_2000 <- get_region_value(region_summary, "Southern Europe", "ratio_2000")
+southern_2022 <- get_region_value(region_summary, "Southern Europe", "ratio_2022")
+northern_2000 <- get_region_value(region_summary, "Northern Europe", "ratio_2000")
+northern_2022 <- get_region_value(region_summary, "Northern Europe", "ratio_2022")
+western_2000 <- get_region_value(region_summary, "Western Europe", "ratio_2000")
+western_2022 <- get_region_value(region_summary, "Western Europe", "ratio_2022")
 
 east_west_gap_2000 <- eastern_2000 - western_2000
 east_west_gap_2022 <- eastern_2022 - western_2022
 
-year_effect <- get_model_row("year_c")
-sex_effect <- get_model_row("sexFemale")
-west_interaction <- get_model_row("year_c:regionWestern Europe")
+year_effect_est <- get_model_value(model_fixed, "year_c", "estimate")
+year_effect_low <- get_model_value(model_fixed, "year_c", "conf_low")
+year_effect_high <- get_model_value(model_fixed, "year_c", "conf_high")
 
-incidence_concordance_row <- source_concordance %>%
+sex_effect_est <- get_model_value(model_fixed, "sexFemale", "estimate")
+sex_effect_low <- get_model_value(model_fixed, "sexFemale", "conf_low")
+sex_effect_high <- get_model_value(model_fixed, "sexFemale", "conf_high")
+
+west_interaction_est <- get_model_value(model_fixed, "year_c:regionWestern Europe", "estimate")
+west_interaction_low <- get_model_value(model_fixed, "year_c:regionWestern Europe", "conf_low")
+west_interaction_high <- get_model_value(model_fixed, "year_c:regionWestern Europe", "conf_high")
+
+log_year_exp <- if (!is.null(model_log)) {
+  get_model_value(model_log, "year_c", "exp_estimate")
+} else {
+  NA_real_
+}
+
+incidence_concordance_row <- external_concordance %>%
   dplyr::filter(metric == "Incidence") %>%
   dplyr::slice(1)
 
-mortality_concordance_row <- source_concordance %>%
+mortality_concordance_row <- external_concordance %>%
   dplyr::filter(metric == "Mortality") %>%
   dplyr::slice(1)
 
+prevalence_concordance_row <- external_concordance %>%
+  dplyr::filter(metric == "Prevalence") %>%
+  dplyr::slice(1)
+
+if (nrow(prevalence_concordance_row) == 0 && !is.null(ecis_legacy)) {
+  prevalence_concordance_row <- ecis_legacy %>%
+    dplyr::slice(1) %>%
+    dplyr::mutate(metric = "Prevalence")
+}
+
 best_improvers <- country_change %>%
   dplyr::arrange(.data[[country_change_col]]) %>%
-  dplyr::slice(1:3) %>%
+  dplyr::slice_head(n = 3) %>%
   dplyr::select(country, region, change = dplyr::all_of(country_change_col))
 
 slowest_improvers <- country_change %>%
   dplyr::arrange(dplyr::desc(.data[[country_change_col]])) %>%
-  dplyr::slice(1:3) %>%
+  dplyr::slice_head(n = 3) %>%
   dplyr::select(country, region, change = dplyr::all_of(country_change_col))
 
-# ============================================================
-# 6) Build tidy key-number table
-# ============================================================
+### Health expenditure and GDP context
+
+health_exp_pearson <- pull_first(health_exp_corr, "pearson_r")
+health_exp_spearman <- pull_first(health_exp_corr, "spearman_rho")
+health_exp_n <- pull_first(health_exp_corr, "n_countries")
+
+health_exp_lm_term <- if (!is.null(health_exp_lm) && "term" %in% names(health_exp_lm)) {
+  health_exp_lm %>%
+    dplyr::filter(term == "health_exp_pc_1000") %>%
+    dplyr::slice(1)
+} else {
+  tibble::tibble()
+}
+
+health_exp_lm_est <- pull_first(health_exp_lm_term, "estimate")
+health_exp_lm_low <- pull_first(health_exp_lm_term, "conf_low")
+health_exp_lm_high <- pull_first(health_exp_lm_term, "conf_high")
+
+gdp_pearson <- pull_first(gdp_corr, "pearson_r")
+gdp_spearman <- pull_first(gdp_corr, "spearman_rho")
+gdp_n <- pull_first(gdp_corr, "n_countries")
+
+### Comparator cancers
+
+comparator_ratio_2022_col <- if (!is.null(comparator_summary)) {
+  pick_col(
+    comparator_summary,
+    c(
+      "yll_yld_ratio_2022",
+      "yll_yld_ratio_mean_country_2022",
+      "fatal_to_chronic_ratio_2022"
+    )
+  )
+} else {
+  NA_character_
+}
+
+comparator_yld_share_2022_col <- if (!is.null(comparator_summary)) {
+  pick_col(comparator_summary, c("yld_share_dalys_2022"))
+} else {
+  NA_character_
+}
+
+get_comparator_value <- function(cause_name, col) {
+  if (is.null(comparator_summary) || is.na(col) || !col %in% names(comparator_summary)) {
+    return(NA_real_)
+  }
+  
+  out <- comparator_summary %>%
+    dplyr::filter(cause == cause_name) %>%
+    dplyr::pull(.data[[col]])
+  
+  if (length(out) == 0) {
+    NA_real_
+  } else {
+    out[[1]]
+  }
+}
+
+pancreatic_ratio_2022 <- get_comparator_value("Pancreatic cancer", comparator_ratio_2022_col)
+myeloma_ratio_2022 <- get_comparator_value("Multiple myeloma", comparator_ratio_2022_col)
+cml_ratio_2022 <- get_comparator_value("Chronic myeloid leukaemia", comparator_ratio_2022_col)
+if (is.na(cml_ratio_2022)) {
+  cml_ratio_2022 <- get_comparator_value("Chronic myeloid leukemia", comparator_ratio_2022_col)
+}
+
+pancreatic_yld_share_2022 <- get_comparator_value("Pancreatic cancer", comparator_yld_share_2022_col)
+myeloma_yld_share_2022 <- get_comparator_value("Multiple myeloma", comparator_yld_share_2022_col)
+cml_yld_share_2022 <- get_comparator_value("Chronic myeloid leukaemia", comparator_yld_share_2022_col)
+if (is.na(cml_yld_share_2022)) {
+  cml_yld_share_2022 <- get_comparator_value("Chronic myeloid leukemia", comparator_yld_share_2022_col)
+}
+
+### Build tidy key-number table
 
 key_numbers_tidy <- dplyr::bind_rows(
   add_key(
@@ -425,13 +549,13 @@ key_numbers_tidy <- dplyr::bind_rows(
     "Europe overall",
     "Aggregate YLL:YLD ratio in 2000",
     europe_ratio_aggregate_2000,
-    "Ratio of average YLL rate to average YLD rate"
+    "Ratio of mean YLL rate to mean YLD rate"
   ),
   add_key(
     "Europe overall",
     "Aggregate YLL:YLD ratio in 2022",
     europe_ratio_aggregate_2022,
-    "Ratio of average YLL rate to average YLD rate"
+    "Ratio of mean YLL rate to mean YLD rate"
   ),
   add_key(
     "Europe overall",
@@ -470,189 +594,251 @@ key_numbers_tidy <- dplyr::bind_rows(
     "Proportion of DALYs attributable to YLLs"
   ),
   add_key(
-    "Regional inequality",
+    "Regional patterns",
     "Eastern Europe YLL:YLD ratio in 2000",
     eastern_2000,
     "Unweighted regional mean"
   ),
   add_key(
-    "Regional inequality",
+    "Regional patterns",
     "Eastern Europe YLL:YLD ratio in 2022",
     eastern_2022,
     "Unweighted regional mean"
   ),
   add_key(
-    "Regional inequality",
-    "Western Europe YLL:YLD ratio in 2000",
-    western_2000,
+    "Regional patterns",
+    "Southern Europe YLL:YLD ratio in 2022",
+    southern_2022,
     "Unweighted regional mean"
   ),
   add_key(
-    "Regional inequality",
+    "Regional patterns",
+    "Northern Europe YLL:YLD ratio in 2022",
+    northern_2022,
+    "Unweighted regional mean"
+  ),
+  add_key(
+    "Regional patterns",
     "Western Europe YLL:YLD ratio in 2022",
     western_2022,
     "Unweighted regional mean"
   ),
   add_key(
-    "Regional inequality",
+    "Regional patterns",
     "East-West gap in 2000",
     east_west_gap_2000,
     "Eastern Europe minus Western Europe"
   ),
   add_key(
-    "Regional inequality",
+    "Regional patterns",
     "East-West gap in 2022",
     east_west_gap_2022,
     "Eastern Europe minus Western Europe"
   ),
   add_key(
-    "Mixed model",
+    "Model-based trends",
     "Overall yearly slope",
-    year_effect$estimate,
+    year_effect_est,
     "Change in YLL:YLD ratio per calendar year"
   ),
   add_key(
-    "Mixed model",
+    "Model-based trends",
     "Overall yearly slope CI low",
-    year_effect$conf_low,
+    year_effect_low,
     "95% confidence interval lower bound"
   ),
   add_key(
-    "Mixed model",
+    "Model-based trends",
     "Overall yearly slope CI high",
-    year_effect$conf_high,
+    year_effect_high,
     "95% confidence interval upper bound"
   ),
   add_key(
-    "Mixed model",
+    "Model-based trends",
+    "Log-scale yearly multiplicative change",
+    log_year_exp,
+    "Exponentiated year effect from log-scale model"
+  ),
+  add_key(
+    "Model-based trends",
     "Female versus male coefficient",
-    sex_effect$estimate,
+    sex_effect_est,
     "Estimated difference in YLL:YLD ratio for female versus male"
   ),
   add_key(
-    "Mixed model",
-    "Female versus male CI low",
-    sex_effect$conf_low,
-    "95% confidence interval lower bound"
-  ),
-  add_key(
-    "Mixed model",
-    "Female versus male CI high",
-    sex_effect$conf_high,
-    "95% confidence interval upper bound"
-  ),
-  add_key(
-    "Mixed model",
+    "Model-based trends",
     "Western Europe year interaction",
-    west_interaction$estimate,
+    west_interaction_est,
     "Additional yearly change compared with Eastern Europe reference"
   ),
   add_key(
-    "Mixed model",
-    "Western Europe year interaction CI low",
-    west_interaction$conf_low,
+    "Health expenditure",
+    "Health expenditure Pearson r, 2022",
+    health_exp_pearson,
+    "Country-level association between current health expenditure per capita and YLL:YLD ratio"
+  ),
+  add_key(
+    "Health expenditure",
+    "Health expenditure Spearman rho, 2022",
+    health_exp_spearman,
+    "Country-level rank association between current health expenditure per capita and YLL:YLD ratio"
+  ),
+  add_key(
+    "Health expenditure",
+    "Health expenditure association countries, 2022",
+    health_exp_n,
+    "Number of countries in health-expenditure association"
+  ),
+  add_key(
+    "Health expenditure",
+    "Linear regression coefficient per 1000 current US dollars",
+    health_exp_lm_est,
+    "Difference in YLL:YLD ratio per 1000 current US dollars higher health expenditure per capita"
+  ),
+  add_key(
+    "Health expenditure",
+    "Linear regression coefficient CI low",
+    health_exp_lm_low,
     "95% confidence interval lower bound"
   ),
   add_key(
-    "Mixed model",
-    "Western Europe year interaction CI high",
-    west_interaction$conf_high,
+    "Health expenditure",
+    "Linear regression coefficient CI high",
+    health_exp_lm_high,
     "95% confidence interval upper bound"
   ),
   add_key(
-    "External-source concordance",
-    "ECIS prevalence concordance Pearson r",
-    ecis_concordance$pearson_r,
-    "GBD prevalence or YLD signal versus ECIS prevalence, 2020"
+    "GDP sensitivity",
+    "GDP Pearson r, 2022",
+    gdp_pearson,
+    "Country-level association between GDP per capita PPP and YLL:YLD ratio"
   ),
   add_key(
-    "External-source concordance",
-    "ECIS prevalence concordance Spearman rho",
-    ecis_concordance$spearman_rho,
-    "Rank correlation across countries"
+    "GDP sensitivity",
+    "GDP Spearman rho, 2022",
+    gdp_spearman,
+    "Country-level rank association between GDP per capita PPP and YLL:YLD ratio"
   ),
   add_key(
-    "External-source concordance",
-    "ECIS prevalence concordance countries",
-    ecis_concordance$n_countries,
-    "Number of countries included"
+    "Comparator cancers",
+    "Pancreatic cancer YLL:YLD ratio in 2022",
+    pancreatic_ratio_2022,
+    "Comparator cancer ratio"
+  ),
+  add_key(
+    "Comparator cancers",
+    "Chronic myeloid leukaemia YLL:YLD ratio in 2022",
+    cml_ratio_2022,
+    "Comparator cancer ratio"
+  ),
+  add_key(
+    "Comparator cancers",
+    "Multiple myeloma YLL:YLD ratio in 2022",
+    myeloma_ratio_2022,
+    "Comparator cancer ratio"
+  ),
+  add_key(
+    "Comparator cancers",
+    "Pancreatic cancer YLD share of DALYs in 2022",
+    pancreatic_yld_share_2022,
+    "Comparator cancer non-fatal share"
+  ),
+  add_key(
+    "Comparator cancers",
+    "Chronic myeloid leukaemia YLD share of DALYs in 2022",
+    cml_yld_share_2022,
+    "Comparator cancer non-fatal share"
+  ),
+  add_key(
+    "Comparator cancers",
+    "Multiple myeloma YLD share of DALYs in 2022",
+    myeloma_yld_share_2022,
+    "Comparator cancer non-fatal share"
   ),
   add_key(
     "External-source concordance",
     "GBD versus GLOBOCAN incidence Pearson r",
-    incidence_concordance_row$pearson_r,
+    pull_first(incidence_concordance_row, "pearson_r"),
     "Country-level incidence concordance, 2022"
   ),
   add_key(
     "External-source concordance",
     "GBD versus GLOBOCAN incidence Spearman rho",
-    incidence_concordance_row$spearman_rho,
+    pull_first(incidence_concordance_row, "spearman_rho"),
     "Country-level incidence rank concordance, 2022"
   ),
   add_key(
     "External-source concordance",
+    "GBD versus GLOBOCAN incidence countries",
+    pull_first(incidence_concordance_row, "n_countries"),
+    "Number of countries included"
+  ),
+  add_key(
+    "External-source concordance",
     "GBD versus GLOBOCAN mortality Pearson r",
-    mortality_concordance_row$pearson_r,
+    pull_first(mortality_concordance_row, "pearson_r"),
     "Country-level mortality concordance, 2022"
   ),
   add_key(
     "External-source concordance",
     "GBD versus GLOBOCAN mortality Spearman rho",
-    mortality_concordance_row$spearman_rho,
+    pull_first(mortality_concordance_row, "spearman_rho"),
     "Country-level mortality rank concordance, 2022"
+  ),
+  add_key(
+    "External-source concordance",
+    "GBD versus GLOBOCAN mortality countries",
+    pull_first(mortality_concordance_row, "n_countries"),
+    "Number of countries included"
+  ),
+  add_key(
+    "External-source concordance",
+    "GBD versus ECIS prevalence Pearson r",
+    pull_first(prevalence_concordance_row, "pearson_r"),
+    "Country-level prevalence concordance, 2020"
+  ),
+  add_key(
+    "External-source concordance",
+    "GBD versus ECIS prevalence Spearman rho",
+    pull_first(prevalence_concordance_row, "spearman_rho"),
+    "Country-level prevalence rank concordance, 2020"
+  ),
+  add_key(
+    "External-source concordance",
+    "GBD versus ECIS prevalence countries",
+    pull_first(prevalence_concordance_row, "n_countries"),
+    "Number of countries included"
   )
 )
 
-# ============================================================
-# 7) Optional additions
-# ============================================================
+### Optional additions
 
-if (!is.null(sex_summary)) {
+if (!is.null(sex_summary) && nrow(sex_summary) > 0) {
   sex_add <- sex_summary %>%
-    dplyr::select(sex, ratio_2000, ratio_2022, absolute_change, percent_change) %>%
+    dplyr::select(
+      sex,
+      dplyr::any_of(c(
+        "ratio_2000",
+        "ratio_2022",
+        "absolute_change",
+        "percent_change",
+        "east_west_gap_2000",
+        "east_west_gap_2022"
+      ))
+    ) %>%
     tidyr::pivot_longer(
       cols = -sex,
       names_to = "metric_raw",
       values_to = "value"
     ) %>%
     dplyr::mutate(
-      section = "Sex-specific summary",
+      section = "Sex-specific patterns",
       metric = paste(sex, metric_raw),
-      interpretation = "Unweighted country-level estimate by sex"
+      interpretation = "Sex-specific unweighted country-level estimate"
     ) %>%
     dplyr::select(section, metric, value, interpretation)
   
   key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, sex_add)
-}
-
-if (!is.null(sex_gap_summary)) {
-  sex_gap_add <- sex_gap_summary %>%
-    tidyr::pivot_longer(
-      cols = dplyr::starts_with("east_west_gap"),
-      names_to = "metric_raw",
-      values_to = "value"
-    ) %>%
-    dplyr::mutate(
-      section = "Sex-specific East-West gap",
-      metric = paste(sex, metric_raw),
-      interpretation = "Eastern Europe minus Western Europe"
-    ) %>%
-    dplyr::select(section, metric, value, interpretation)
-  
-  key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, sex_gap_add)
-}
-
-if (!is.null(sex_model_terms)) {
-  sex_model_add <- sex_model_terms %>%
-    dplyr::mutate(
-      section = "Sex-specific model terms",
-      metric = term,
-      value = estimate,
-      interpretation = "Mixed-model fixed-effect estimate"
-    ) %>%
-    dplyr::select(section, metric, value, interpretation)
-  
-  key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, sex_model_add)
 }
 
 if (!is.null(sii_table) && all(c("year", "sii", "rii") %in% names(sii_table))) {
@@ -665,41 +851,13 @@ if (!is.null(sii_table) && all(c("year", "sii", "rii") %in% names(sii_table))) {
       values_to = "value"
     ) %>%
     dplyr::mutate(
-      section = "Health expenditure inequality",
+      section = "Health-expenditure inequality",
       metric = paste(toupper(metric_raw), year),
-      interpretation = "Ecological inequality metric based on health expenditure fractional rank"
+      interpretation = "Inequality metric based on health-expenditure fractional rank"
     ) %>%
     dplyr::select(section, metric, value, interpretation)
   
   key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, sii_add)
-}
-
-if (!is.null(sii_gdp_table) && all(c("year", "sii_gdp") %in% names(sii_gdp_table))) {
-  sii_gdp_add <- sii_gdp_table %>%
-    dplyr::filter(year %in% c(2000, 2022)) %>%
-    dplyr::select(year, sii_gdp) %>%
-    dplyr::mutate(
-      section = "GDP inequality sensitivity",
-      metric = paste("GDP-based SII", year),
-      value = sii_gdp,
-      interpretation = "Ecological inequality metric based on GDP fractional rank"
-    ) %>%
-    dplyr::select(section, metric, value, interpretation)
-  
-  key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, sii_gdp_add)
-}
-
-if (!is.null(joinpoint) && nrow(joinpoint) > 0 && "est" %in% names(joinpoint)) {
-  jp_add <- joinpoint %>%
-    dplyr::mutate(
-      section = "Joinpoint sensitivity",
-      metric = paste0("Breakpoint ", dplyr::row_number(), " year"),
-      value = est,
-      interpretation = "Exploratory segmented regression breakpoint"
-    ) %>%
-    dplyr::select(section, metric, value, interpretation)
-  
-  key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, jp_add)
 }
 
 if (!is.null(leave_one_out) && nrow(leave_one_out) > 0) {
@@ -721,18 +879,18 @@ if (!is.null(leave_one_out) && nrow(leave_one_out) > 0) {
   key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, leave_one_add)
 }
 
-if (!is.null(weighting_sensitivity) && nrow(weighting_sensitivity) > 0) {
-  weight_add <- weighting_sensitivity %>%
+if (!is.null(ratio_estimand) && nrow(ratio_estimand) > 0) {
+  ratio_estimand_add <- ratio_estimand %>%
     dplyr::filter(year %in% c(2000, 2022)) %>%
     dplyr::mutate(
-      section = "Weighting sensitivity",
-      metric = paste(weighting, "YLL:YLD ratio", year),
+      section = "Ratio estimand sensitivity",
+      metric = paste(estimand, year),
       value = yll_yld_ratio,
-      interpretation = "Comparison of equal-country and population-weighted European summaries"
+      interpretation = "Comparison of primary and aggregate ratio estimands"
     ) %>%
     dplyr::select(section, metric, value, interpretation)
   
-  key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, weight_add)
+  key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, ratio_estimand_add)
 }
 
 if (!is.null(simulated_ui) && nrow(simulated_ui) > 0) {
@@ -751,25 +909,6 @@ if (!is.null(simulated_ui) && nrow(simulated_ui) > 0) {
     dplyr::select(section, metric, value, interpretation)
   
   key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, ui_add)
-}
-
-if (!is.null(comparator_summary) && nrow(comparator_summary) > 0) {
-  comparator_ratio_col <- pick_col(
-    comparator_summary,
-    c("yll_yld_ratio_mean_country_2022", "fatal_to_chronic_ratio_2022")
-  )
-  
-  if (!is.na(comparator_ratio_col)) {
-    comparator_add <- comparator_summary %>%
-      dplyr::transmute(
-        section = "Comparator cancers",
-        metric = paste(cause, "YLL:YLD ratio in 2022"),
-        value = .data[[comparator_ratio_col]],
-        interpretation = "Supplementary comparator cancer analysis"
-      )
-    
-    key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, comparator_add)
-  }
 }
 
 country_extremes <- dplyr::bind_rows(
@@ -793,9 +932,7 @@ country_extremes <- dplyr::bind_rows(
 
 key_numbers_tidy <- dplyr::bind_rows(key_numbers_tidy, country_extremes)
 
-# ============================================================
-# 8) Wide version
-# ============================================================
+### Wide version
 
 key_numbers_wide <- key_numbers_tidy %>%
   dplyr::mutate(
@@ -809,19 +946,17 @@ key_numbers_wide <- key_numbers_tidy %>%
   dplyr::select(name, value) %>%
   tidyr::pivot_wider(names_from = name, values_from = value)
 
-# ============================================================
-# 9) Manuscript brief
-# ============================================================
+### Manuscript brief
 
 lines <- c(
-  "=== HEADLINE NUMBERS FOR MANUSCRIPT DRAFTING ===",
+  "Headline numbers for manuscript drafting",
   "",
   "Methods note:",
-  "Europe-wide and regional summaries are unweighted average-country estimates unless stated otherwise.",
+  "Europe-wide and regional summaries are unweighted mean country-level estimates unless stated otherwise.",
   "The primary metric is the YLL:YLD ratio, calculated from age-standardised YLL and YLD rates.",
   "External-source analyses are concordance or triangulation checks, not formal validation.",
   "",
-  "--- EUROPE OVERALL ---",
+  "Europe overall",
   glue::glue(
     "YLL:YLD ratio declined from {fmt2(europe_ratio_2000)} in 2000 to {fmt2(europe_ratio_2022)} in 2022."
   ),
@@ -838,7 +973,7 @@ lines <- c(
     "The YLD share of DALYs changed from {fmt1(100 * europe_yld_share_2000)}% in 2000 to {fmt1(100 * europe_yld_share_2022)}% in 2022."
   ),
   "",
-  "--- REGIONAL INEQUALITY ---",
+  "Regional patterns",
   glue::glue(
     "Eastern Europe YLL:YLD ratio: {fmt2(eastern_2000)} in 2000 and {fmt2(eastern_2022)} in 2022."
   ),
@@ -849,57 +984,80 @@ lines <- c(
     "East-West gap: {fmt2(east_west_gap_2000)} in 2000 and {fmt2(east_west_gap_2022)} in 2022."
   ),
   "",
-  "--- MIXED MODEL ---",
+  "Health expenditure",
   glue::glue(
-    "Overall yearly slope: {fmt3(year_effect$estimate)} ",
-    "(95% CI {fmt3(year_effect$conf_low)} to {fmt3(year_effect$conf_high)})."
+    "Health expenditure correlation in 2022: Pearson r = {fmt3(health_exp_pearson)}, Spearman rho = {fmt3(health_exp_spearman)}, n = {fmt0 <- function(x) fmt(x, 0); fmt0(health_exp_n)} countries."
   ),
   glue::glue(
-    "Female versus male coefficient: {fmt3(sex_effect$estimate)} ",
-    "(95% CI {fmt3(sex_effect$conf_low)} to {fmt3(sex_effect$conf_high)})."
-  ),
-  glue::glue(
-    "Western Europe year interaction: {fmt3(west_interaction$estimate)} ",
-    "(95% CI {fmt3(west_interaction$conf_low)} to {fmt3(west_interaction$conf_high)})."
+    "Linear regression coefficient per 1000 current US dollars higher health expenditure: {fmt2(health_exp_lm_est)} ",
+    "(95% CI {fmt2(health_exp_lm_low)} to {fmt2(health_exp_lm_high)})."
   ),
   "",
-  "--- COUNTRY EXTREMES ---",
-  "Largest shifts away from fatal burden:",
-  purrr::pmap_chr(best_improvers, function(country, region, change) {
-    glue::glue("  {country} ({region}): {fmt2(change)}")
-  }),
-  "",
-  "Smallest shifts or residual worsening:",
-  purrr::pmap_chr(slowest_improvers, function(country, region, change) {
-    glue::glue("  {country} ({region}): {fmt2(change)}")
-  }),
-  "",
-  "--- EXTERNAL-SOURCE CONCORDANCE ---",
+  "Comparator cancers",
   glue::glue(
-    "ECIS prevalence concordance, 2020: Pearson r = {fmt3(ecis_concordance$pearson_r)}, ",
-    "Spearman rho = {fmt3(ecis_concordance$spearman_rho)}, ",
-    "n = {ecis_concordance$n_countries} countries."
+    "Pancreatic cancer YLL:YLD ratio in 2022: {fmt2(pancreatic_ratio_2022)}; YLD share: {fmt1(100 * pancreatic_yld_share_2022)}%."
   ),
   glue::glue(
-    "GBD versus GLOBOCAN incidence, 2022: Pearson r = {fmt3(incidence_concordance_row$pearson_r)}, ",
-    "Spearman rho = {fmt3(incidence_concordance_row$spearman_rho)}, ",
-    "n = {incidence_concordance_row$n_countries} countries."
+    "Chronic myeloid leukaemia YLL:YLD ratio in 2022: {fmt2(cml_ratio_2022)}; YLD share: {fmt1(100 * cml_yld_share_2022)}%."
   ),
   glue::glue(
-    "GBD versus GLOBOCAN mortality, 2022: Pearson r = {fmt3(mortality_concordance_row$pearson_r)}, ",
-    "Spearman rho = {fmt3(mortality_concordance_row$spearman_rho)}, ",
-    "n = {mortality_concordance_row$n_countries} countries."
+    "Multiple myeloma YLL:YLD ratio in 2022: {fmt2(myeloma_ratio_2022)}; YLD share: {fmt1(100 * myeloma_yld_share_2022)}%."
+  ),
+  "",
+  "Model-based trends",
+  glue::glue(
+    "Overall yearly slope: {fmt3(year_effect_est)} ",
+    "(95% CI {fmt3(year_effect_low)} to {fmt3(year_effect_high)})."
+  ),
+  glue::glue(
+    "Female versus male coefficient: {fmt3(sex_effect_est)} ",
+    "(95% CI {fmt3(sex_effect_low)} to {fmt3(sex_effect_high)})."
+  ),
+  glue::glue(
+    "Western Europe year interaction: {fmt3(west_interaction_est)} ",
+    "(95% CI {fmt3(west_interaction_low)} to {fmt3(west_interaction_high)})."
+  ),
+  "",
+  "Leave-one-country-out sensitivity",
+  if (!is.null(leave_one_out) && nrow(leave_one_out) > 0) {
+    glue::glue(
+      "Relative change range after excluding each country: {fmt1(min(leave_one_out$percent_change, na.rm = TRUE))}% to {fmt1(max(leave_one_out$percent_change, na.rm = TRUE))}%."
+    )
+  } else {
+    "Leave-one-country-out results unavailable."
+  },
+  "",
+  "External-source concordance",
+  glue::glue(
+    "GBD versus GLOBOCAN incidence, 2022: Pearson r = {fmt3(pull_first(incidence_concordance_row, 'pearson_r'))}, ",
+    "Spearman rho = {fmt3(pull_first(incidence_concordance_row, 'spearman_rho'))}, ",
+    "n = {fmt(pull_first(incidence_concordance_row, 'n_countries'), 0)} countries."
+  ),
+  glue::glue(
+    "GBD versus GLOBOCAN mortality, 2022: Pearson r = {fmt3(pull_first(mortality_concordance_row, 'pearson_r'))}, ",
+    "Spearman rho = {fmt3(pull_first(mortality_concordance_row, 'spearman_rho'))}, ",
+    "n = {fmt(pull_first(mortality_concordance_row, 'n_countries'), 0)} countries."
+  ),
+  glue::glue(
+    "GBD versus ECIS prevalence, 2020: Pearson r = {fmt3(pull_first(prevalence_concordance_row, 'pearson_r'))}, ",
+    "Spearman rho = {fmt3(pull_first(prevalence_concordance_row, 'spearman_rho'))}, ",
+    "n = {fmt(pull_first(prevalence_concordance_row, 'n_countries'), 0)} countries."
   )
 )
 
 if (!is.null(sii_table) && all(c("year", "sii", "rii") %in% names(sii_table))) {
-  sii_2000 <- sii_table %>% dplyr::filter(year == 2000) %>% dplyr::slice(1)
-  sii_2022 <- sii_table %>% dplyr::filter(year == 2022) %>% dplyr::slice(1)
+  sii_2000 <- sii_table %>%
+    dplyr::filter(year == 2000) %>%
+    dplyr::slice(1)
+  
+  sii_2022 <- sii_table %>%
+    dplyr::filter(year == 2022) %>%
+    dplyr::slice(1)
   
   lines <- c(
     lines,
     "",
-    "--- HEALTH EXPENDITURE INEQUALITY ---",
+    "Health-expenditure inequality",
     glue::glue(
       "SII: {fmt2(sii_2000$sii)} in 2000 and {fmt2(sii_2022$sii)} in 2022."
     ),
@@ -910,39 +1068,19 @@ if (!is.null(sii_table) && all(c("year", "sii", "rii") %in% names(sii_table))) {
   )
 }
 
-if (!is.null(leave_one_out) && nrow(leave_one_out) > 0) {
-  lines <- c(
-    lines,
-    "",
-    "--- LEAVE-ONE-COUNTRY-OUT SENSITIVITY ---",
-    glue::glue(
-      "Relative change range after excluding each country: {fmt1(min(leave_one_out$percent_change, na.rm = TRUE))}% to {fmt1(max(leave_one_out$percent_change, na.rm = TRUE))}%."
-    )
-  )
-}
-
-if (!is.null(weighting_sensitivity) && nrow(weighting_sensitivity) > 0) {
-  wt_2022 <- weighting_sensitivity %>%
-    dplyr::filter(year == 2022)
-  
-  lines <- c(
-    lines,
-    "",
-    "--- WEIGHTING SENSITIVITY ---",
-    purrr::pmap_chr(wt_2022, function(year, weighting, yll_yld_ratio) {
-      glue::glue("{weighting} YLL:YLD ratio in 2022: {fmt2(yll_yld_ratio)}.")
-    })
-  )
-}
-
 if (!is.null(simulated_ui) && nrow(simulated_ui) > 0) {
-  ui_2000 <- simulated_ui %>% dplyr::filter(year == 2000) %>% dplyr::slice(1)
-  ui_2022 <- simulated_ui %>% dplyr::filter(year == 2022) %>% dplyr::slice(1)
+  ui_2000 <- simulated_ui %>%
+    dplyr::filter(year == 2000) %>%
+    dplyr::slice(1)
+  
+  ui_2022 <- simulated_ui %>%
+    dplyr::filter(year == 2022) %>%
+    dplyr::slice(1)
   
   lines <- c(
     lines,
     "",
-    "--- SIMULATED RATIO UNCERTAINTY ---",
+    "Simulated ratio uncertainty",
     glue::glue(
       "2000 simulated ratio: {fmt2(ui_2000$ratio_mean)} ",
       "({fmt2(ui_2000$ratio_lower)} to {fmt2(ui_2000$ratio_upper)})."
@@ -954,52 +1092,16 @@ if (!is.null(simulated_ui) && nrow(simulated_ui) > 0) {
   )
 }
 
-if (!is.null(comparator_summary) && nrow(comparator_summary) > 0) {
-  comparator_ratio_col <- pick_col(
-    comparator_summary,
-    c("yll_yld_ratio_mean_country_2022", "fatal_to_chronic_ratio_2022")
-  )
-  
-  if (!is.na(comparator_ratio_col)) {
-    lines <- c(
-      lines,
-      "",
-      "--- COMPARATOR CANCERS ---",
-      purrr::pmap_chr(
-        comparator_summary %>% dplyr::select(cause, dplyr::all_of(comparator_ratio_col)),
-        function(cause, value) {
-          glue::glue("{cause} YLL:YLD ratio in 2022: {fmt2(value)}.")
-        }
-      )
-    )
-  }
-}
-
-if (!is.null(joinpoint) && nrow(joinpoint) > 0 && "est" %in% names(joinpoint)) {
-  bp <- round(joinpoint$est, 1)
-  
-  lines <- c(
-    lines,
-    "",
-    "--- JOINPOINT SENSITIVITY ---"
-  )
-  
-  if (length(bp) >= 1) lines <- c(lines, glue::glue("Breakpoint 1: {bp[1]}"))
-  if (length(bp) >= 2) lines <- c(lines, glue::glue("Breakpoint 2: {bp[2]}"))
-}
-
 if (!is.null(source_availability)) {
   lines <- c(
     lines,
     "",
-    "--- SOURCE AVAILABILITY ---",
+    "Source availability",
     glue::glue("Countries in source availability table: {nrow(source_availability)}.")
   )
 }
 
-# ============================================================
-# 10) Save
-# ============================================================
+### Save
 
 write_table(
   key_numbers_tidy,

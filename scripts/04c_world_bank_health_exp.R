@@ -1,13 +1,9 @@
-# ============================================================
 # The shifting burden of multiple myeloma in Europe
 # 04c. World Bank context variables
-# ============================================================
 
 source("scripts/01_project_setup.R")
 
-# ============================================================
-# 1) Helpers
-# ============================================================
+### Helpers
 
 find_world_bank_file <- function(patterns) {
   search_dirs <- c(
@@ -33,7 +29,6 @@ find_world_bank_file <- function(patterns) {
     )
   ]
   
-  # Do not use World Bank metadata files as indicator inputs.
   hits <- hits[
     !stringr::str_detect(
       basename(hits),
@@ -41,13 +36,18 @@ find_world_bank_file <- function(patterns) {
     )
   ]
   
-  # Prefer the actual API indicator CSV, then ZIP.
   csv_hits <- hits[
-    stringr::str_detect(basename(hits), stringr::regex("^API_.*\\.csv$", ignore_case = TRUE))
+    stringr::str_detect(
+      basename(hits),
+      stringr::regex("^API_.*\\.csv$", ignore_case = TRUE)
+    )
   ]
   
   zip_hits <- hits[
-    stringr::str_detect(basename(hits), stringr::regex("^API_.*\\.zip$", ignore_case = TRUE))
+    stringr::str_detect(
+      basename(hits),
+      stringr::regex("^API_.*\\.zip$", ignore_case = TRUE)
+    )
   ]
   
   if (length(csv_hits) > 0) {
@@ -147,22 +147,7 @@ clean_world_bank_indicator <- function(path, value_name) {
     )
 }
 
-rank_fractional <- function(x) {
-  out <- rep(NA_real_, length(x))
-  ok <- !is.na(x)
-  
-  if (sum(ok) == 0) {
-    return(out)
-  }
-  
-  r <- rank(x[ok], ties.method = "average")
-  out[ok] <- (r - 0.5) / sum(ok)
-  out
-}
-
-# ============================================================
-# 2) Input files
-# ============================================================
+### Input files
 
 path_health_exp <- find_world_bank_file(c(
   "API_SH\\.XPD\\.CHEX\\.PC\\.CD",
@@ -208,9 +193,9 @@ wb_file_log <- tibble::tibble(
     !is.na(path_population) && file.exists(path_population)
   ),
   purpose = c(
-    "Country-level health-system context and SII ranking",
-    "Macroeconomic sensitivity analysis",
-    "Population-weighted sensitivity if available"
+    "Country-level health-system context and SII/RII ranking",
+    "Economic sensitivity analysis",
+    "Coverage metadata only; not used for population-weighted analyses"
   )
 )
 
@@ -223,9 +208,7 @@ message("Health expenditure file: ", path_health_exp)
 message("GDP per capita PPP file: ", ifelse(is.na(path_gdp_ppp), "not found", path_gdp_ppp))
 message("Population file: ", ifelse(is.na(path_population), "not found", path_population))
 
-# ============================================================
-# 3) Read indicators
-# ============================================================
+### Read indicators
 
 health_long <- clean_world_bank_indicator(
   path = path_health_exp,
@@ -260,9 +243,7 @@ population_long <- if (!is.na(path_population) && file.exists(path_population)) 
   )
 }
 
-# ============================================================
-# 4) Build project-country panel
-# ============================================================
+### Build project-country panel
 
 country_year_panel <- tidyr::expand_grid(
   country_dictionary %>%
@@ -272,15 +253,18 @@ country_year_panel <- tidyr::expand_grid(
 
 wb_context <- country_year_panel %>%
   dplyr::left_join(
-    health_long %>% dplyr::select(iso3, year, health_exp_pc),
+    health_long %>%
+      dplyr::select(iso3, year, health_exp_pc),
     by = c("iso3", "year")
   ) %>%
   dplyr::left_join(
-    gdp_long %>% dplyr::select(iso3, year, gdp_pc_ppp_constant),
+    gdp_long %>%
+      dplyr::select(iso3, year, gdp_pc_ppp_constant),
     by = c("iso3", "year")
   ) %>%
   dplyr::left_join(
-    population_long %>% dplyr::select(iso3, year, population_wb),
+    population_long %>%
+      dplyr::select(iso3, year, population_wb),
     by = c("iso3", "year")
   ) %>%
   dplyr::mutate(
@@ -301,9 +285,7 @@ wb_context <- country_year_panel %>%
     )
   )
 
-# ============================================================
-# 5) Impute documented health-expenditure gaps
-# ============================================================
+### Documented health-expenditure imputations
 
 imputation_log <- tibble::tibble(
   iso3 = character(),
@@ -311,12 +293,19 @@ imputation_log <- tibble::tibble(
   variable = character(),
   years = character(),
   method = character(),
-  source = character()
+  source = character(),
+  n_country_years = integer()
 )
 
-# Montenegro 2000-2010: linear back-extrapolation from 2011-2015
+### Montenegro 2000-2010: linear back-extrapolation from 2011-2015
+
 mne_known <- wb_context %>%
-  dplyr::filter(iso3 == "MNE", year >= 2011, year <= 2015, !is.na(health_exp_pc))
+  dplyr::filter(
+    iso3 == "MNE",
+    year >= 2011,
+    year <= 2015,
+    !is.na(health_exp_pc)
+  )
 
 if (nrow(mne_known) >= 2) {
   mne_fit <- stats::lm(health_exp_pc ~ year, data = mne_known)
@@ -330,36 +319,55 @@ if (nrow(mne_known) >= 2) {
       )
     )
   
+  n_mne_imputed <- wb_context %>%
+    dplyr::left_join(mne_pred, by = c("iso3", "year")) %>%
+    dplyr::filter(
+      iso3 == "MNE",
+      year %in% 2000:2010,
+      is.na(health_exp_pc),
+      !is.na(health_exp_pc_imputed)
+    ) %>%
+    nrow()
+  
   wb_context <- wb_context %>%
     dplyr::left_join(mne_pred, by = c("iso3", "year")) %>%
     dplyr::mutate(
+      health_exp_pc_imputed_flag = is.na(health_exp_pc) & !is.na(health_exp_pc_imputed),
       health_exp_pc = dplyr::coalesce(health_exp_pc, health_exp_pc_imputed),
       health_exp_pc_source = dplyr::case_when(
-        !is.na(health_exp_pc_imputed) ~ "Linear extrapolation from 2011-2015 World Bank trend",
+        health_exp_pc_imputed_flag ~ "Linear back-extrapolation from 2011-2015 World Bank trend",
         TRUE ~ health_exp_pc_source
       )
     ) %>%
-    dplyr::select(-health_exp_pc_imputed)
+    dplyr::select(-health_exp_pc_imputed, -health_exp_pc_imputed_flag)
   
-  imputation_log <- dplyr::bind_rows(
-    imputation_log,
-    tibble::tibble(
-      iso3 = "MNE",
-      country = "Montenegro",
-      variable = "health_exp_pc",
-      years = "2000-2010",
-      method = "Linear back-extrapolation",
-      source = "World Bank 2011-2015"
+  if (n_mne_imputed > 0) {
+    imputation_log <- dplyr::bind_rows(
+      imputation_log,
+      tibble::tibble(
+        iso3 = "MNE",
+        country = "Montenegro",
+        variable = "health_exp_pc",
+        years = "2000-2010",
+        method = "Linear back-extrapolation",
+        source = "World Bank 2011-2015",
+        n_country_years = n_mne_imputed
+      )
     )
-  )
+  }
 }
 
-# Ukraine 2022: carry forward from 2021
+### Ukraine 2022: carry forward from 2021
+
 ukr_2021 <- wb_context %>%
   dplyr::filter(iso3 == "UKR", year == 2021) %>%
   dplyr::pull(health_exp_pc)
 
-if (length(ukr_2021) == 1 && !is.na(ukr_2021)) {
+ukr_2022_missing <- wb_context %>%
+  dplyr::filter(iso3 == "UKR", year == 2022, is.na(health_exp_pc)) %>%
+  nrow() == 1
+
+if (length(ukr_2021) == 1 && !is.na(ukr_2021) && ukr_2022_missing) {
   wb_context <- wb_context %>%
     dplyr::mutate(
       health_exp_pc = dplyr::if_else(
@@ -368,8 +376,8 @@ if (length(ukr_2021) == 1 && !is.na(ukr_2021)) {
         health_exp_pc
       ),
       health_exp_pc_source = dplyr::if_else(
-        iso3 == "UKR" & year == 2022 & health_exp_pc == ukr_2021,
-        "Carry-forward from 2021 World Bank value",
+        iso3 == "UKR" & year == 2022,
+        "Last observation carried forward from 2021 World Bank value",
         health_exp_pc_source
       )
     )
@@ -382,72 +390,26 @@ if (length(ukr_2021) == 1 && !is.na(ukr_2021)) {
       variable = "health_exp_pc",
       years = "2022",
       method = "Last observation carried forward",
-      source = "World Bank 2021"
+      source = "World Bank 2021",
+      n_country_years = 1L
     )
   )
 }
 
-# Czech Republic and Slovakia: WHO GHE fallback values if missing
-cze_who <- tibble::tibble(
-  iso3 = "CZE",
-  year = 2000:2022,
-  health_exp_pc_who = c(
-    521, 568, 617, 675, 770, 1012, 1212, 1346, 1554, 1440,
-    1507, 1716, 1806, 1920, 2048, 1705, 1753, 1840, 2032, 2173,
-    2088, 2406, 2627
-  )
-)
+remaining_health_exp_missing <- wb_context %>%
+  dplyr::filter(is.na(health_exp_pc)) %>%
+  dplyr::count(country, iso3, region, name = "n_missing_years") %>%
+  dplyr::arrange(region, country)
 
-svk_who <- tibble::tibble(
-  iso3 = "SVK",
-  year = 2000:2022,
-  health_exp_pc_who = c(
-    362, 397, 452, 527, 621, 787, 1016, 1153, 1330, 1225,
-    1296, 1488, 1569, 1672, 1780, 1516, 1566, 1644, 1813, 1946,
-    1875, 2156, 2353
-  )
-)
-
-who_fallback <- dplyr::bind_rows(cze_who, svk_who)
-
-n_missing_cze_svk_before <- wb_context %>%
-  dplyr::filter(iso3 %in% c("CZE", "SVK"), is.na(health_exp_pc)) %>%
-  nrow()
-
-wb_context <- wb_context %>%
-  dplyr::left_join(who_fallback, by = c("iso3", "year")) %>%
-  dplyr::mutate(
-    health_exp_pc = dplyr::coalesce(health_exp_pc, health_exp_pc_who),
-    health_exp_pc_source = dplyr::case_when(
-      iso3 %in% c("CZE", "SVK") &
-        is.na(health_exp_pc_source) &
-        !is.na(health_exp_pc_who) ~ "WHO Global Health Expenditure Database",
-      TRUE ~ health_exp_pc_source
-    )
-  ) %>%
-  dplyr::select(-health_exp_pc_who)
-
-n_missing_cze_svk_after <- wb_context %>%
-  dplyr::filter(iso3 %in% c("CZE", "SVK"), is.na(health_exp_pc)) %>%
-  nrow()
-
-if (n_missing_cze_svk_before > n_missing_cze_svk_after) {
-  imputation_log <- dplyr::bind_rows(
-    imputation_log,
-    tibble::tibble(
-      iso3 = c("CZE", "SVK"),
-      country = c("Czech Republic", "Slovakia"),
-      variable = "health_exp_pc",
-      years = "2000-2022 where World Bank value missing",
-      method = "WHO GHE fallback",
-      source = "WHO Global Health Expenditure Database"
-    )
+if (nrow(remaining_health_exp_missing) > 0) {
+  warning(
+    "Some project countries still have missing health expenditure values after documented imputations. ",
+    "See world_bank_remaining_health_exp_missing.csv.",
+    call. = FALSE
   )
 }
 
-# ============================================================
-# 6) Ranking variables
-# ============================================================
+### Ranking variables
 
 wb_ranked <- wb_context %>%
   dplyr::group_by(year) %>%
@@ -469,7 +431,6 @@ wb_ranked <- wb_context %>%
   ) %>%
   dplyr::ungroup() %>%
   dplyr::mutate(
-    # Backward-compatible column used by existing SII code.
     frac_rank = health_exp_frac_rank
   ) %>%
   dplyr::select(
@@ -494,9 +455,7 @@ assert_unique_keys(
   data_name = "World Bank country rankings"
 )
 
-# ============================================================
-# 7) Coverage tables
-# ============================================================
+### Coverage tables
 
 wb_coverage_by_country <- wb_ranked %>%
   dplyr::group_by(country, iso3, region) %>%
@@ -521,7 +480,8 @@ wb_coverage_summary <- tibble::tibble(
     "Countries with complete population, 2000-2022",
     "Health expenditure file",
     "GDP per capita PPP file",
-    "Population file"
+    "Population file",
+    "Health expenditure imputation rows"
   ),
   value = c(
     as.character(dplyr::n_distinct(wb_ranked$iso3)),
@@ -530,13 +490,12 @@ wb_coverage_summary <- tibble::tibble(
     as.character(sum(wb_coverage_by_country$population_complete, na.rm = TRUE)),
     path_health_exp,
     ifelse(is.na(path_gdp_ppp), "Not available", path_gdp_ppp),
-    ifelse(is.na(path_population), "Not available", path_population)
+    ifelse(is.na(path_population), "Not available", path_population),
+    as.character(nrow(imputation_log))
   )
 )
 
-# ============================================================
-# 8) Save
-# ============================================================
+### Save
 
 readr::write_csv(
   wb_ranked,
@@ -550,7 +509,7 @@ write_table(
 
 write_table(
   wb_coverage_by_country,
-  "table_s0_world_bank_country_coverage.csv"
+  "world_bank_country_coverage.csv"
 )
 
 write_table(
@@ -560,7 +519,17 @@ write_table(
 
 write_table(
   imputation_log,
-  "world_bank_health_expenditure_imputation_log.csv"
+  "world_bank_health_expenditure_processing_log.csv"
+)
+
+write_table(
+  imputation_log,
+  "table_s6_world_bank_health_expenditure_processing_log.csv"
+)
+
+write_table(
+  remaining_health_exp_missing,
+  "world_bank_remaining_health_exp_missing.csv"
 )
 
 write_run_log(
@@ -571,7 +540,8 @@ write_run_log(
     paste0("Years: ", min(wb_ranked$year), "-", max(wb_ranked$year)),
     paste0("Health expenditure complete countries: ", sum(wb_coverage_by_country$health_exp_complete, na.rm = TRUE)),
     paste0("GDP per capita PPP complete countries: ", sum(wb_coverage_by_country$gdp_complete, na.rm = TRUE)),
-    paste0("Population complete countries: ", sum(wb_coverage_by_country$population_complete, na.rm = TRUE))
+    paste0("Population complete countries: ", sum(wb_coverage_by_country$population_complete, na.rm = TRUE)),
+    paste0("Health expenditure imputation log rows: ", nrow(imputation_log))
   )
 )
 
@@ -581,3 +551,4 @@ message("Countries: ", dplyr::n_distinct(wb_ranked$iso3))
 message("Health expenditure complete countries: ", sum(wb_coverage_by_country$health_exp_complete, na.rm = TRUE))
 message("GDP per capita PPP complete countries: ", sum(wb_coverage_by_country$gdp_complete, na.rm = TRUE))
 message("Population complete countries: ", sum(wb_coverage_by_country$population_complete, na.rm = TRUE))
+message("Health expenditure imputation log rows: ", nrow(imputation_log))

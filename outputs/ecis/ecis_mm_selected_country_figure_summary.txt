@@ -1,6 +1,6 @@
 Input file: /Users/maxmendez/Library/CloudStorage/Dropbox/Projects/Lancet public health/MM_Europe_Burden_Transition/data_raw/ecis/ecis_historical_data.csv
 Raw rows: 11644503
-Rows after MM filter before aggregate-label removal: 209932
+Rows after multiple myeloma filter before aggregate-label removal: 209932
 Rows after aggregate-label removal: 209932
 Countries after aggregate-label removal: 32
 Registries after aggregate-label removal: 128

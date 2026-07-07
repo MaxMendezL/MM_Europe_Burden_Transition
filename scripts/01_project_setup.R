@@ -1,13 +1,9 @@
-# ============================================================
 # The shifting burden of multiple myeloma in Europe
 # 01. Project setup
-# ============================================================
 
 options(stringsAsFactors = FALSE, scipen = 999)
 
-# ============================================================
-# 1) Packages
-# ============================================================
+### Packages
 
 required_packages <- c(
   "tidyverse",
@@ -20,6 +16,7 @@ required_packages <- c(
   "patchwork",
   "lme4",
   "lmerTest",
+  "broom",
   "broom.mixed",
   "segmented",
   "scales",
@@ -45,9 +42,7 @@ load_project_packages <- function(packages) {
 install_if_missing(required_packages)
 load_project_packages(required_packages)
 
-# ============================================================
-# 2) Project folders
-# ============================================================
+### Project folders
 
 make_project_dirs <- function() {
   dirs <- c(
@@ -57,11 +52,18 @@ make_project_dirs <- function() {
     here::here("data_raw", "ecis"),
     here::here("data_raw", "ecis_age_specific_trends"),
     here::here("data_raw", "world_bank"),
+    here::here("data_raw", "World Bank"),
     here::here("data_clean"),
     here::here("outputs"),
     here::here("outputs", "figures"),
     here::here("outputs", "tables"),
-    here::here("outputs", "logs")
+    here::here("outputs", "logs"),
+    here::here("outputs", "ecis"),
+    here::here("outputs", "submission"),
+    here::here("outputs", "submission", "main_figures"),
+    here::here("outputs", "submission", "supplementary_figures"),
+    here::here("outputs", "submission", "supplementary_tables"),
+    here::here("outputs", "submission", "manuscript_checks")
   )
   
   purrr::walk(dirs, fs::dir_create)
@@ -70,9 +72,7 @@ make_project_dirs <- function() {
 
 make_project_dirs()
 
-# ============================================================
-# 3) General helper functions
-# ============================================================
+### General helper functions
 
 safe_numeric <- function(x) {
   x_chr <- as.character(x)
@@ -192,6 +192,12 @@ logical_to_yes_no <- function(df) {
     )
 }
 
+write_table <- function(data, filename, path = here::here("outputs", "tables")) {
+  fs::dir_create(path)
+  readr::write_csv(data, file.path(path, filename))
+  invisible(file.path(path, filename))
+}
+
 write_run_log <- function(script_name, notes = NULL) {
   fs::dir_create(here::here("outputs", "logs"))
   
@@ -222,9 +228,20 @@ write_run_log <- function(script_name, notes = NULL) {
   invisible(log_file)
 }
 
-# ============================================================
-# 4) Standardisation helpers
-# ============================================================
+rank_fractional <- function(x) {
+  out <- rep(NA_real_, length(x))
+  ok <- !is.na(x)
+  
+  if (sum(ok) == 0) {
+    return(out)
+  }
+  
+  r <- rank(x[ok], ties.method = "average")
+  out[ok] <- (r - 0.5) / sum(ok)
+  out
+}
+
+### Standardisation helpers
 
 standardise_country_names <- function(x) {
   x_std <- stringr::str_squish(as.character(x))
@@ -302,9 +319,7 @@ clean_measure_names_for_wide <- function(x) {
   )
 }
 
-# ============================================================
-# 5) Country dictionary
-# ============================================================
+### Country dictionary
 
 country_dictionary <- tibble::tribble(
   ~country,                  ~iso3, ~region,
@@ -378,12 +393,22 @@ readr::write_csv(
   here::here("data_clean", "excluded_locations.csv")
 )
 
-# ============================================================
-# 6) Derived burden metrics
-# ============================================================
+### Burden-composition metrics
 
 add_burden_composition_metrics <- function(df) {
-  df %>%
+  
+  required_rate_cols <- c("yll_rate", "yld_rate", "dalys_rate")
+  missing_rate_cols <- setdiff(required_rate_cols, names(df))
+  
+  if (length(missing_rate_cols) > 0) {
+    stop(
+      "Cannot calculate burden-composition metrics. Missing columns: ",
+      paste(missing_rate_cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  
+  df <- df %>%
     dplyr::mutate(
       yll_yld_ratio = dplyr::if_else(
         !is.na(yll_rate) & !is.na(yld_rate) & yld_rate > 0,
@@ -399,21 +424,148 @@ add_burden_composition_metrics <- function(df) {
         !is.na(yll_rate) & !is.na(dalys_rate) & dalys_rate > 0,
         yll_rate / dalys_rate,
         NA_real_
-      ),
-      yll_yld_ratio_lower = dplyr::if_else(
-        !is.na(yll_rate_lower) & !is.na(yld_rate_upper) & yld_rate_upper > 0,
-        yll_rate_lower / yld_rate_upper,
-        NA_real_
-      ),
-      yll_yld_ratio_upper = dplyr::if_else(
-        !is.na(yll_rate_upper) & !is.na(yld_rate_lower) & yld_rate_lower > 0,
-        yll_rate_upper / yld_rate_lower,
-        NA_real_
-      ),
-      fatal_to_chronic_ratio = yll_yld_ratio,
-      fatal_to_chronic_ratio_lower = yll_yld_ratio_lower,
-      fatal_to_chronic_ratio_upper = yll_yld_ratio_upper
+      )
     )
+  
+  if (all(c("yll_rate_lower", "yld_rate_upper") %in% names(df))) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_yld_ratio_lower = dplyr::if_else(
+          !is.na(yll_rate_lower) & !is.na(yld_rate_upper) & yld_rate_upper > 0,
+          yll_rate_lower / yld_rate_upper,
+          NA_real_
+        )
+      )
+  }
+  
+  if (all(c("yll_rate_upper", "yld_rate_lower") %in% names(df))) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_yld_ratio_upper = dplyr::if_else(
+          !is.na(yll_rate_upper) & !is.na(yld_rate_lower) & yld_rate_lower > 0,
+          yll_rate_upper / yld_rate_lower,
+          NA_real_
+        )
+      )
+  }
+  
+  if (all(c("yld_rate_lower", "dalys_rate_upper") %in% names(df))) {
+    df <- df %>%
+      dplyr::mutate(
+        yld_share_dalys_lower = dplyr::if_else(
+          !is.na(yld_rate_lower) & !is.na(dalys_rate_upper) & dalys_rate_upper > 0,
+          yld_rate_lower / dalys_rate_upper,
+          NA_real_
+        )
+      )
+  }
+  
+  if (all(c("yld_rate_upper", "dalys_rate_lower") %in% names(df))) {
+    df <- df %>%
+      dplyr::mutate(
+        yld_share_dalys_upper = dplyr::if_else(
+          !is.na(yld_rate_upper) & !is.na(dalys_rate_lower) & dalys_rate_lower > 0,
+          yld_rate_upper / dalys_rate_lower,
+          NA_real_
+        )
+      )
+  }
+  
+  if (all(c("yll_rate_lower", "dalys_rate_upper") %in% names(df))) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_share_dalys_lower = dplyr::if_else(
+          !is.na(yll_rate_lower) & !is.na(dalys_rate_upper) & dalys_rate_upper > 0,
+          yll_rate_lower / dalys_rate_upper,
+          NA_real_
+        )
+      )
+  }
+  
+  if (all(c("yll_rate_upper", "dalys_rate_lower") %in% names(df))) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_share_dalys_upper = dplyr::if_else(
+          !is.na(yll_rate_upper) & !is.na(dalys_rate_lower) & dalys_rate_lower > 0,
+          yll_rate_upper / dalys_rate_lower,
+          NA_real_
+        )
+      )
+  }
+  
+  df <- df %>%
+    dplyr::mutate(
+      fatal_to_chronic_ratio = yll_yld_ratio
+    )
+  
+  if ("yll_yld_ratio_lower" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        fatal_to_chronic_ratio_lower = yll_yld_ratio_lower
+      )
+  }
+  
+  if ("yll_yld_ratio_upper" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        fatal_to_chronic_ratio_upper = yll_yld_ratio_upper
+      )
+  }
+  
+  df
+}
+
+ensure_yll_yld_ratio_aliases <- function(df) {
+  
+  if (!"yll_yld_ratio" %in% names(df) &&
+      "fatal_to_chronic_ratio" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_yld_ratio = fatal_to_chronic_ratio
+      )
+  }
+  
+  if (!"fatal_to_chronic_ratio" %in% names(df) &&
+      "yll_yld_ratio" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        fatal_to_chronic_ratio = yll_yld_ratio
+      )
+  }
+  
+  if (!"yll_yld_ratio_lower" %in% names(df) &&
+      "fatal_to_chronic_ratio_lower" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_yld_ratio_lower = fatal_to_chronic_ratio_lower
+      )
+  }
+  
+  if (!"yll_yld_ratio_upper" %in% names(df) &&
+      "fatal_to_chronic_ratio_upper" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        yll_yld_ratio_upper = fatal_to_chronic_ratio_upper
+      )
+  }
+  
+  if (!"fatal_to_chronic_ratio_lower" %in% names(df) &&
+      "yll_yld_ratio_lower" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        fatal_to_chronic_ratio_lower = yll_yld_ratio_lower
+      )
+  }
+  
+  if (!"fatal_to_chronic_ratio_upper" %in% names(df) &&
+      "yll_yld_ratio_upper" %in% names(df)) {
+    df <- df %>%
+      dplyr::mutate(
+        fatal_to_chronic_ratio_upper = yll_yld_ratio_upper
+      )
+  }
+  
+  df
 }
 
 simulate_ratio_ui <- function(yll_mean, yll_lower, yll_upper,
@@ -455,9 +607,7 @@ simulate_ratio_ui <- function(yll_mean, yll_lower, yll_upper,
   )
 }
 
-# ============================================================
-# 7) Figure style
-# ============================================================
+### Figure style
 
 theme_mm_editorial <- function(base_size = 10, base_family = "sans") {
   ggplot2::theme_minimal(base_size = base_size, base_family = base_family) +
@@ -553,9 +703,7 @@ scale_fill_change_map <- function(...) {
   )
 }
 
-# ============================================================
-# 8) Export helpers
-# ============================================================
+### Export helpers
 
 save_lancet_pdf <- function(plot, filename, width = 7.5, height = 5.5,
                             path = here::here("outputs", "figures")) {
@@ -590,15 +738,7 @@ save_lancet_png <- function(plot, filename, width = 7.5, height = 5.5,
 save_plot_pdf <- save_lancet_pdf
 save_plot_png <- save_lancet_png
 
-write_table <- function(data, filename, path = here::here("outputs", "tables")) {
-  fs::dir_create(path)
-  readr::write_csv(data, file.path(path, filename))
-  invisible(file.path(path, filename))
-}
-
-# ============================================================
-# 9) Figure style notes
-# ============================================================
+### Figure style notes
 
 mm_figure_style_notes <- tibble::tribble(
   ~Element, ~Decision,
@@ -621,7 +761,8 @@ write_run_log(
   notes = c(
     "Project folders created.",
     "Country dictionary written.",
-    "Plot theme, palettes, burden-composition helpers, and export helpers loaded."
+    "Plot theme, palettes, burden-composition helpers, and export helpers loaded.",
+    "yll_yld_ratio is the canonical burden-composition ratio; fatal_to_chronic_ratio is kept only as a legacy alias."
   )
 )
 
