@@ -6,23 +6,8 @@ options(stringsAsFactors = FALSE, scipen = 999)
 ### Packages
 
 required_packages <- c(
-  "tidyverse",
-  "here",
-  "janitor",
-  "fs",
-  "writexl",
-  "readxl",
-  "ggrepel",
-  "patchwork",
-  "lme4",
-  "lmerTest",
-  "broom",
-  "broom.mixed",
-  "segmented",
-  "scales",
-  "DT",
-  "glue"
-)
+  "tidyverse","here","janitor", "fs","writexl", "readxl", "ggrepel", "patchwork", "lme4","lmerTest", "broom", "broom.mixed",
+  "segmented","scales", "DT","glue")
 
 install_if_missing <- function(packages) {
   missing_packages <- packages[!packages %in% rownames(installed.packages())]
@@ -79,12 +64,10 @@ safe_numeric <- function(x) {
   x_chr <- stringr::str_squish(x_chr)
   x_chr[x_chr %in% c("", "-", "NA", "N/A", "na", "n/a", ".")] <- NA_character_
   
-  readr::parse_number(
-    x_chr,
-    locale = readr::locale(grouping_mark = ",", decimal_mark = ".")
-  )
+  readr::parse_number(x_chr, locale = readr::locale(grouping_mark = ",", decimal_mark = "."))
 }
 
+#-----
 safe_percent <- function(x) {
   safe_numeric(x) / 100
 }
@@ -99,48 +82,40 @@ safe_weighted_mean <- function(x, w) {
   stats::weighted.mean(x[ok], w[ok])
 }
 
+#-----
 find_first_file <- function(candidates) {
   existing <- candidates[file.exists(candidates)]
   
   if (length(existing) == 0) {
-    stop(
-      "None of the expected input files were found.\nChecked:\n",
-      paste(candidates, collapse = "\n"),
-      call. = FALSE
-    )
+    stop("None of the expected input files were found.\nChecked:\n", paste(candidates, collapse = "\n"), call. = FALSE)
   }
   
   existing[[1]]
 }
 
+#-----
 pick_first_existing <- function(df, choices, object_name = "data frame") {
   found <- choices[choices %in% names(df)]
   
   if (length(found) == 0) {
-    stop(
-      "None of the expected columns were found in ", object_name, ".\nExpected one of: ",
-      paste(choices, collapse = ", "),
-      call. = FALSE
-    )
+    stop("None of the expected columns were found in ", object_name, ".\nExpected one of: ",paste(choices, collapse = ", "), call. = FALSE)
   }
   
   df[[found[[1]]]]
 }
 
+#-----
 assert_has_cols <- function(data, cols, data_name = "dataset") {
   missing_cols <- setdiff(cols, names(data))
   
   if (length(missing_cols) > 0) {
-    stop(
-      data_name, " is missing required columns: ",
-      paste(missing_cols, collapse = ", "),
-      call. = FALSE
-    )
+    stop(data_name, " is missing required columns: ",paste(missing_cols, collapse = ", "),call. = FALSE)
   }
   
   invisible(TRUE)
 }
 
+#-----
 assert_unique_keys <- function(data, keys, data_name = "dataset") {
   assert_has_cols(data, keys, data_name)
   
@@ -150,24 +125,17 @@ assert_unique_keys <- function(data, keys, data_name = "dataset") {
     dplyr::filter(n > 1)
   
   if (nrow(duplicate_rows) > 0) {
-    out_file <- here::here(
-      "outputs",
-      "logs",
-      paste0(gsub(" ", "_", tolower(data_name)), "_duplicate_keys.csv")
-    )
+    out_file <- here::here("outputs", "logs", paste0(gsub(" ", "_", tolower(data_name)), "_duplicate_keys.csv"))
     
     readr::write_csv(duplicate_rows, out_file)
     
-    stop(
-      "Duplicate keys detected in ", data_name,
-      ". See: ", out_file,
-      call. = FALSE
-    )
+    stop("Duplicate keys detected in ", data_name,". See: ", out_file, call. = FALSE)
   }
   
   invisible(TRUE)
 }
 
+#-----
 assert_year_range <- function(data, year_col = "year", min_year = 2000, max_year = 2022, data_name = "dataset") {
   assert_has_cols(data, year_col, data_name)
   
@@ -175,40 +143,30 @@ assert_year_range <- function(data, year_col = "year", min_year = 2000, max_year
   missing_years <- setdiff(min_year:max_year, observed_years)
   
   if (length(missing_years) > 0) {
-    warning(
-      data_name, " is missing years: ",
-      paste(missing_years, collapse = ", "),
-      call. = FALSE
-    )
+    warning(data_name, " is missing years: ",paste(missing_years, collapse = ", "),call. = FALSE)
   }
   
   invisible(TRUE)
 }
 
+#-----
 logical_to_yes_no <- function(df) {
   df %>%
-    dplyr::mutate(
-      dplyr::across(where(is.logical), ~ dplyr::if_else(.x, "Yes", "No"))
-    )
+    dplyr::mutate(dplyr::across(where(is.logical), ~ dplyr::if_else(.x, "Yes", "No")))
 }
 
+#-----
 write_table <- function(data, filename, path = here::here("outputs", "tables")) {
   fs::dir_create(path)
   readr::write_csv(data, file.path(path, filename))
   invisible(file.path(path, filename))
 }
 
+#-----
 write_run_log <- function(script_name, notes = NULL) {
   fs::dir_create(here::here("outputs", "logs"))
   
-  log_file <- here::here(
-    "outputs",
-    "logs",
-    paste0(
-      stringr::str_remove_all(script_name, "\\.R$"),
-      "_run_log.txt"
-    )
-  )
+  log_file <- here::here("outputs","logs",paste0(stringr::str_remove_all(script_name, "\\.R$"),"_run_log.txt"))
   
   sink(log_file)
   cat("Script:", script_name, "\n")
@@ -228,6 +186,7 @@ write_run_log <- function(script_name, notes = NULL) {
   invisible(log_file)
 }
 
+#-----
 rank_fractional <- function(x) {
   out <- rep(NA_real_, length(x))
   ok <- !is.na(x)
@@ -242,7 +201,6 @@ rank_fractional <- function(x) {
 }
 
 ### Standardisation helpers
-
 standardise_country_names <- function(x) {
   x_std <- stringr::str_squish(as.character(x))
   
@@ -257,6 +215,7 @@ standardise_country_names <- function(x) {
   )
 }
 
+#-----
 standardise_sex <- function(x) {
   x_std <- stringr::str_to_lower(stringr::str_squish(as.character(x)))
   
@@ -268,6 +227,7 @@ standardise_sex <- function(x) {
   )
 }
 
+#-----
 standardise_age_group <- function(x) {
   x_raw <- as.character(x)
   x_std <- stringr::str_to_lower(stringr::str_squish(x_raw))
@@ -279,6 +239,7 @@ standardise_age_group <- function(x) {
   )
 }
 
+#-----
 standardise_measure <- function(x) {
   x_std <- stringr::str_to_lower(stringr::str_squish(as.character(x)))
   
@@ -296,6 +257,7 @@ standardise_measure <- function(x) {
   )
 }
 
+#-----
 standardise_metric <- function(x) {
   x_std <- stringr::str_to_lower(stringr::str_squish(as.character(x)))
   
@@ -307,6 +269,7 @@ standardise_metric <- function(x) {
   )
 }
 
+#-----
 clean_measure_names_for_wide <- function(x) {
   dplyr::case_when(
     x == "dalys" ~ "dalys",
@@ -319,8 +282,8 @@ clean_measure_names_for_wide <- function(x) {
   )
 }
 
+#-----
 ### Country dictionary
-
 country_dictionary <- tibble::tribble(
   ~country,                  ~iso3, ~region,
   "Albania",                 "ALB", "Southern Europe",
@@ -365,36 +328,30 @@ country_dictionary <- tibble::tribble(
 ) %>%
   dplyr::mutate(
     country = standardise_country_names(country),
-    region = factor(
-      region,
+    region = factor(region,
       levels = c(
         "Eastern Europe",
         "Northern Europe",
         "Southern Europe",
-        "Western Europe"
-      )
-    )
-  )
+        "Western Europe") ) )
 
+#-----
 excluded_locations <- tibble::tribble(
   ~country,      ~iso3, ~reason,
   "Andorra",    "AND", "Microstate not included in predefined analysis set",
   "Monaco",     "MCO", "Microstate not included in predefined analysis set",
-  "San Marino", "SMR", "Microstate not included in predefined analysis set"
-)
+  "San Marino", "SMR", "Microstate not included in predefined analysis set" )
 
 readr::write_csv(
   country_dictionary,
-  here::here("data_clean", "country_dictionary.csv")
-)
+  here::here("data_clean", "country_dictionary.csv") )
 
 readr::write_csv(
   excluded_locations,
-  here::here("data_clean", "excluded_locations.csv")
-)
+  here::here("data_clean", "excluded_locations.csv") )
 
+#-----
 ### Burden-composition metrics
-
 add_burden_composition_metrics <- function(df) {
   
   required_rate_cols <- c("yll_rate", "yld_rate", "dalys_rate")
@@ -404,8 +361,7 @@ add_burden_composition_metrics <- function(df) {
     stop(
       "Cannot calculate burden-composition metrics. Missing columns: ",
       paste(missing_rate_cols, collapse = ", "),
-      call. = FALSE
-    )
+      call. = FALSE )
   }
   
   df <- df %>%
@@ -413,19 +369,17 @@ add_burden_composition_metrics <- function(df) {
       yll_yld_ratio = dplyr::if_else(
         !is.na(yll_rate) & !is.na(yld_rate) & yld_rate > 0,
         yll_rate / yld_rate,
-        NA_real_
-      ),
+        NA_real_),
+      
       yld_share_dalys = dplyr::if_else(
         !is.na(yld_rate) & !is.na(dalys_rate) & dalys_rate > 0,
         yld_rate / dalys_rate,
-        NA_real_
-      ),
+        NA_real_),
+      
       yll_share_dalys = dplyr::if_else(
         !is.na(yll_rate) & !is.na(dalys_rate) & dalys_rate > 0,
         yll_rate / dalys_rate,
-        NA_real_
-      )
-    )
+        NA_real_ ) )
   
   if (all(c("yll_rate_lower", "yld_rate_upper") %in% names(df))) {
     df <- df %>%
@@ -433,9 +387,7 @@ add_burden_composition_metrics <- function(df) {
         yll_yld_ratio_lower = dplyr::if_else(
           !is.na(yll_rate_lower) & !is.na(yld_rate_upper) & yld_rate_upper > 0,
           yll_rate_lower / yld_rate_upper,
-          NA_real_
-        )
-      )
+          NA_real_) )
   }
   
   if (all(c("yll_rate_upper", "yld_rate_lower") %in% names(df))) {
@@ -444,9 +396,7 @@ add_burden_composition_metrics <- function(df) {
         yll_yld_ratio_upper = dplyr::if_else(
           !is.na(yll_rate_upper) & !is.na(yld_rate_lower) & yld_rate_lower > 0,
           yll_rate_upper / yld_rate_lower,
-          NA_real_
-        )
-      )
+          NA_real_) )
   }
   
   if (all(c("yld_rate_lower", "dalys_rate_upper") %in% names(df))) {
@@ -455,9 +405,7 @@ add_burden_composition_metrics <- function(df) {
         yld_share_dalys_lower = dplyr::if_else(
           !is.na(yld_rate_lower) & !is.na(dalys_rate_upper) & dalys_rate_upper > 0,
           yld_rate_lower / dalys_rate_upper,
-          NA_real_
-        )
-      )
+          NA_real_) )
   }
   
   if (all(c("yld_rate_upper", "dalys_rate_lower") %in% names(df))) {
@@ -466,9 +414,7 @@ add_burden_composition_metrics <- function(df) {
         yld_share_dalys_upper = dplyr::if_else(
           !is.na(yld_rate_upper) & !is.na(dalys_rate_lower) & dalys_rate_lower > 0,
           yld_rate_upper / dalys_rate_lower,
-          NA_real_
-        )
-      )
+          NA_real_) )
   }
   
   if (all(c("yll_rate_lower", "dalys_rate_upper") %in% names(df))) {
@@ -477,9 +423,7 @@ add_burden_composition_metrics <- function(df) {
         yll_share_dalys_lower = dplyr::if_else(
           !is.na(yll_rate_lower) & !is.na(dalys_rate_upper) & dalys_rate_upper > 0,
           yll_rate_lower / dalys_rate_upper,
-          NA_real_
-        )
-      )
+          NA_real_) )
   }
   
   if (all(c("yll_rate_upper", "dalys_rate_lower") %in% names(df))) {
@@ -488,87 +432,68 @@ add_burden_composition_metrics <- function(df) {
         yll_share_dalys_upper = dplyr::if_else(
           !is.na(yll_rate_upper) & !is.na(dalys_rate_lower) & dalys_rate_lower > 0,
           yll_rate_upper / dalys_rate_lower,
-          NA_real_
-        )
-      )
+          NA_real_) )
   }
   
   df <- df %>%
     dplyr::mutate(
-      fatal_to_chronic_ratio = yll_yld_ratio
-    )
+      fatal_to_chronic_ratio = yll_yld_ratio)
   
   if ("yll_yld_ratio_lower" %in% names(df)) {
     df <- df %>%
       dplyr::mutate(
-        fatal_to_chronic_ratio_lower = yll_yld_ratio_lower
-      )
+        fatal_to_chronic_ratio_lower = yll_yld_ratio_lower)
   }
   
   if ("yll_yld_ratio_upper" %in% names(df)) {
     df <- df %>%
       dplyr::mutate(
-        fatal_to_chronic_ratio_upper = yll_yld_ratio_upper
-      )
+        fatal_to_chronic_ratio_upper = yll_yld_ratio_upper)
   }
   
   df
 }
 
+
+#-----
 ensure_yll_yld_ratio_aliases <- function(df) {
   
   if (!"yll_yld_ratio" %in% names(df) &&
       "fatal_to_chronic_ratio" %in% names(df)) {
-    df <- df %>%
-      dplyr::mutate(
-        yll_yld_ratio = fatal_to_chronic_ratio
-      )
+    df <- df %>% dplyr::mutate(yll_yld_ratio = fatal_to_chronic_ratio)
   }
   
   if (!"fatal_to_chronic_ratio" %in% names(df) &&
       "yll_yld_ratio" %in% names(df)) {
-    df <- df %>%
-      dplyr::mutate(
-        fatal_to_chronic_ratio = yll_yld_ratio
-      )
+    df <- df %>% dplyr::mutate(fatal_to_chronic_ratio = yll_yld_ratio)
   }
   
   if (!"yll_yld_ratio_lower" %in% names(df) &&
       "fatal_to_chronic_ratio_lower" %in% names(df)) {
-    df <- df %>%
-      dplyr::mutate(
-        yll_yld_ratio_lower = fatal_to_chronic_ratio_lower
-      )
+    df <- df %>% dplyr::mutate(yll_yld_ratio_lower = fatal_to_chronic_ratio_lower)
   }
   
   if (!"yll_yld_ratio_upper" %in% names(df) &&
       "fatal_to_chronic_ratio_upper" %in% names(df)) {
-    df <- df %>%
-      dplyr::mutate(
-        yll_yld_ratio_upper = fatal_to_chronic_ratio_upper
-      )
+    df <- df %>% dplyr::mutate(yll_yld_ratio_upper = fatal_to_chronic_ratio_upper)
   }
   
   if (!"fatal_to_chronic_ratio_lower" %in% names(df) &&
       "yll_yld_ratio_lower" %in% names(df)) {
-    df <- df %>%
-      dplyr::mutate(
-        fatal_to_chronic_ratio_lower = yll_yld_ratio_lower
-      )
+    df <- df %>% dplyr::mutate(fatal_to_chronic_ratio_lower = yll_yld_ratio_lower)
   }
   
   if (!"fatal_to_chronic_ratio_upper" %in% names(df) &&
       "yll_yld_ratio_upper" %in% names(df)) {
-    df <- df %>%
-      dplyr::mutate(
-        fatal_to_chronic_ratio_upper = yll_yld_ratio_upper
-      )
+    df <- df %>% dplyr::mutate(fatal_to_chronic_ratio_upper = yll_yld_ratio_upper)
   }
   
   df
 }
 
-simulate_ratio_ui <- function(yll_mean, yll_lower, yll_upper,
+
+#-----
+simulate_yll_yld_ratio_interval <- function(yll_mean, yll_lower, yll_upper,
                               yld_mean, yld_lower, yld_upper,
                               n = 10000,
                               seed = 1) {
@@ -607,8 +532,8 @@ simulate_ratio_ui <- function(yll_mean, yll_lower, yll_upper,
   )
 }
 
-### Figure style
 
+### Figure style
 theme_mm_editorial <- function(base_size = 10, base_family = "sans") {
   ggplot2::theme_minimal(base_size = base_size, base_family = base_family) +
     ggplot2::theme(
@@ -627,6 +552,7 @@ theme_mm_editorial <- function(base_size = 10, base_family = "sans") {
       plot.margin = ggplot2::margin(6, 6, 6, 6)
     )
 }
+
 
 theme_mm <- theme_mm_editorial
 
@@ -703,8 +629,8 @@ scale_fill_change_map <- function(...) {
   )
 }
 
+#-----
 ### Export helpers
-
 save_lancet_pdf <- function(plot, filename, width = 7.5, height = 5.5,
                             path = here::here("outputs", "figures")) {
   fs::dir_create(path)
@@ -720,6 +646,7 @@ save_lancet_pdf <- function(plot, filename, width = 7.5, height = 5.5,
   )
 }
 
+#-----
 save_lancet_png <- function(plot, filename, width = 7.5, height = 5.5,
                             dpi = 320, path = here::here("outputs", "figures")) {
   fs::dir_create(path)
@@ -738,24 +665,8 @@ save_lancet_png <- function(plot, filename, width = 7.5, height = 5.5,
 save_plot_pdf <- save_lancet_pdf
 save_plot_png <- save_lancet_png
 
-### Figure style notes
 
-mm_figure_style_notes <- tibble::tribble(
-  ~Element, ~Decision,
-  "Panel labels", "Use lowercase a, b, c, d in final artwork.",
-  "Graph titles", "Avoid titles inside final graph panels; use panel labels and figure legends.",
-  "Graph borders", "Avoid box outlines around graphs in final submission artwork.",
-  "Font", "Use consistent 10-point-equivalent text; legends should be 10-point, single spaced.",
-  "Resolution", "Export raster figures at 300 dpi or higher; vector PDF/SVG preferred for editable artwork.",
-  "Colour system", "Use this style guide for regions, burden components, diseases, expenditure groups, and maps.",
-  "Manual polish", "Allowed for typography, spacing, labels, and alignment only; data layers must remain unchanged."
-)
-
-write_table(
-  mm_figure_style_notes,
-  "table_s_figure_style_notes.csv"
-)
-
+#-----
 write_run_log(
   script_name = "01_project_setup.R",
   notes = c(

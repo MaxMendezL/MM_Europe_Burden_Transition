@@ -3,54 +3,141 @@
 
 source("scripts/01_project_setup.R")
 
-### Paths
+# ---
+# Package checks
+# ---
 
-path_analysis_master <- here::here("data_clean", "analysis_master_mm_europe_2000_2022.csv")
-path_comparison_both <- here::here("data_clean", "comparison_2022_both_mm_sources.csv")
-path_comparison_prev <- here::here("data_clean", "comparison_2020_prevalence_concordance.csv")
-path_wb_rankings <- here::here("data_clean", "world_bank_country_rankings.csv")
-path_controls_master <- here::here("data_clean", "gbd_controls_master_europe_2000_2022.csv")
-path_ecis_historical <- here::here("data_clean", "ecis_mm_selected_countries_bothsex_long.csv")
+required_packages <- c(
+  "dplyr",
+  "tidyr",
+  "purrr",
+  "readr",
+  "janitor",
+  "ggplot2",
+  "ggrepel",
+  "patchwork",
+  "forcats",
+  "broom",
+  "nlme",
+  "splines",
+  "sandwich",
+  "lmtest"
+)
+
+missing_packages <- required_packages[
+  !vapply(
+    required_packages,
+    requireNamespace,
+    logical(1),
+    quietly = TRUE
+  )
+]
+
+if (length(missing_packages) > 0) {
+  stop(
+    "Install the following required packages before running script 06: ",
+    paste(missing_packages, collapse = ", "),
+    call. = FALSE
+  )
+}
+
+# ---
+# Paths
+# ---
+
+path_analysis_master <- here::here(
+  "data_clean",
+  "analysis_master_mm_europe_2000_2022.csv"
+)
+
+path_comparison_both <- here::here(
+  "data_clean",
+  "comparison_2022_both_mm_sources.csv"
+)
+
+path_comparison_prev_primary <- here::here(
+  "data_clean",
+  "comparison_2020_prevalence_sources.csv"
+)
+
+path_comparison_prev_legacy <- here::here(
+  "data_clean",
+  "comparison_2020_prevalence_concordance.csv"
+)
+
+path_comparison_prev <- dplyr::case_when(
+  file.exists(path_comparison_prev_primary) ~ path_comparison_prev_primary,
+  file.exists(path_comparison_prev_legacy) ~ path_comparison_prev_legacy,
+  TRUE ~ NA_character_
+)
+
+path_controls_master <- here::here(
+  "data_clean",
+  "gbd_controls_master_europe_2000_2022.csv"
+)
 
 if (!file.exists(path_analysis_master)) {
-  stop("Run 05_build_master_dataset.R first. Missing: ", path_analysis_master, call. = FALSE)
+  stop(
+    "Run 05_build_master_dataset.R first. Missing: ",
+    path_analysis_master,
+    call. = FALSE
+  )
 }
 
 if (!file.exists(path_comparison_both)) {
-  stop("Run 05_build_master_dataset.R first. Missing: ", path_comparison_both, call. = FALSE)
+  stop(
+    "Run 05_build_master_dataset.R first. Missing: ",
+    path_comparison_both,
+    call. = FALSE
+  )
 }
 
-if (!file.exists(path_comparison_prev)) {
-  stop("Run 05_build_master_dataset.R first. Missing: ", path_comparison_prev, call. = FALSE)
+if (is.na(path_comparison_prev) || !file.exists(path_comparison_prev)) {
+  stop(
+    "Run 05_build_master_dataset.R first. Missing the 2020 GBD-ECIS comparison file.",
+    call. = FALSE
+  )
 }
 
 if (!file.exists(path_controls_master)) {
-  stop("Run 04b_build_gbd_controls_master.R first. Missing: ", path_controls_master, call. = FALSE)
+  stop(
+    "Run 04b_build_gbd_controls_master.R first. Missing: ",
+    path_controls_master,
+    call. = FALSE
+  )
 }
 
-sii_available <- file.exists(path_wb_rankings)
+# ---
+# Load data
+# ---
 
-if (!sii_available) {
-  message("World Bank context file not found. Health-expenditure SII/RII analyses will be skipped.")
-}
-
-### Load data
-
-df_all <- readr::read_csv(path_analysis_master, show_col_types = FALSE) %>%
+df_all <- readr::read_csv(
+  path_analysis_master,
+  show_col_types = FALSE
+) %>%
   janitor::clean_names() %>%
   ensure_yll_yld_ratio_aliases()
 
-comparison_2022 <- readr::read_csv(path_comparison_both, show_col_types = FALSE) %>%
+comparison_2022 <- readr::read_csv(
+  path_comparison_both,
+  show_col_types = FALSE
+) %>%
   janitor::clean_names() %>%
   dplyr::distinct() %>%
   ensure_yll_yld_ratio_aliases()
 
-comparison_prev_2020 <- readr::read_csv(path_comparison_prev, show_col_types = FALSE) %>%
+comparison_prev_2020 <- readr::read_csv(
+  path_comparison_prev,
+  show_col_types = FALSE
+) %>%
   janitor::clean_names() %>%
   dplyr::distinct() %>%
   ensure_yll_yld_ratio_aliases()
 
-controls_master <- readr::read_csv(path_controls_master, show_col_types = FALSE) %>%
+controls_master <- readr::read_csv(
+  path_controls_master,
+  show_col_types = FALSE
+) %>%
   janitor::clean_names() %>%
   ensure_yll_yld_ratio_aliases()
 
@@ -69,813 +156,1859 @@ assert_unique_keys(
 assert_unique_keys(
   data = comparison_prev_2020,
   keys = c("iso3"),
-  data_name = "comparison_2020_prevalence_concordance"
+  data_name = "comparison_2020_prevalence"
 )
 
 message("Rows in analysis_master: ", nrow(df_all))
 
-### Shared settings
+# ---
+# Required columns
+# ---
+
+required_analysis_cols <- c(
+  "iso3",
+  "country",
+  "region",
+  "sex",
+  "year",
+  "incidence_rate",
+  "prevalence_rate",
+  "deaths_rate",
+  "dalys_rate",
+  "yll_rate",
+  "yld_rate",
+  "yll_yld_ratio",
+  "yld_share_dalys",
+  "yll_share_dalys",
+  "population_wb",
+  "health_exp_pc_ppp_observed",
+  "log_health_exp_pc_ppp",
+  "health_exp_pc_nominal_observed",
+  "health_exp_pc_nominal_sensitivity",
+  "gdp_pc_ppp_constant"
+)
+
+missing_analysis_cols <- setdiff(
+  required_analysis_cols,
+  names(df_all)
+)
+
+if (length(missing_analysis_cols) > 0) {
+  stop(
+    "analysis_master is missing required revised variables: ",
+    paste(missing_analysis_cols, collapse = ", "),
+    call. = FALSE
+  )
+}
+
+# ---
+# Shared settings
+# ---
 
 region_colours <- region_cols
 
-therapy_bands <- tibble::tibble(
-  xmin = c(2000, 2008, 2016),
-  xmax = c(2007, 2015, 2022),
-  label = c(
-    "First-generation novel agents",
-    "Triplet combinations",
-    "Monoclonal antibodies and quadruplets"
-  )
+region_levels <- c(
+  "Eastern Europe",
+  "Northern Europe",
+  "Southern Europe",
+  "Western Europe"
 )
 
-### Optional outputs initialised to avoid stale objects from previous R sessions
+analysis_years <- 2000:2022
+endpoint_years <- c(2000, 2022)
 
-p_s7_gdp_scatter <- NULL
-p_s9_sii <- NULL
-p_s13_ratio_uncertainty <- NULL
-p_s17_ecis_historical <- NULL
+# ---
+# Helper functions
+# ---
 
-gdp_scatter_data <- tibble::tibble()
-gdp_correlation_2022 <- tibble::tibble()
+safe_percent_change <- function(start, end) {
+  dplyr::if_else(
+    !is.na(start) &
+      !is.na(end) &
+      start != 0,
+    100 * (end - start) / start,
+    NA_real_
+  )
+}
 
-health_exp_scatter_data <- tibble::tibble()
-health_exp_correlation_2022 <- tibble::tibble()
-health_exp_lm_2022_summary <- tibble::tibble()
+safe_absolute_change <- function(start, end) {
+  dplyr::if_else(
+    !is.na(start) &
+      !is.na(end),
+    end - start,
+    NA_real_
+  )
+}
 
-### Analysis subsets
+weighted_mean_safe <- function(x, w) {
+  keep <- !is.na(x) &
+    !is.na(w) &
+    w > 0
+  
+  if (!any(keep)) {
+    return(NA_real_)
+  }
+  
+  stats::weighted.mean(
+    x[keep],
+    w[keep]
+  )
+}
+
+extract_endpoint_change <- function(
+    data,
+    measure,
+    measure_label,
+    estimand_label
+) {
+  measure <- rlang::ensym(measure)
+  
+  data %>%
+    dplyr::filter(
+      year %in% endpoint_years
+    ) %>%
+    dplyr::select(
+      year,
+      value = !!measure
+    ) %>%
+    tidyr::pivot_wider(
+      names_from = year,
+      values_from = value,
+      names_prefix = "value_"
+    ) %>%
+    dplyr::transmute(
+      estimand = estimand_label,
+      measure = measure_label,
+      value_2000 = value_2000,
+      value_2022 = value_2022,
+      absolute_change = safe_absolute_change(
+        value_2000,
+        value_2022
+      ),
+      percent_change = safe_percent_change(
+        value_2000,
+        value_2022
+      )
+    )
+}
+
+robust_lm_tidy <- function(model) {
+  robust_test <- lmtest::coeftest(
+    model,
+    vcov = sandwich::vcovHC(
+      model,
+      type = "HC3"
+    )
+  )
+  
+  robust_ci <- lmtest::coefci(
+    model,
+    vcov = sandwich::vcovHC(
+      model,
+      type = "HC3"
+    )
+  )
+  
+  tibble::tibble(
+    term = rownames(robust_test),
+    estimate = robust_test[, 1],
+    std_error = robust_test[, 2],
+    statistic = robust_test[, 3],
+    p_value = robust_test[, 4],
+    conf_low = robust_ci[, 1],
+    conf_high = robust_ci[, 2]
+  ) %>%
+    dplyr::mutate(
+      row.names = NULL
+    )
+}
+
+fit_nlme_model <- function(
+    outcome,
+    data,
+    spline_df = 3
+) {
+  outcome <- rlang::ensym(outcome)
+  outcome_name <- rlang::as_string(outcome)
+  
+  formula_text <- paste0(
+    "log(",
+    outcome_name,
+    ") ~ splines::ns(year_c, df = ",
+    spline_df,
+    ") * region + sex"
+  )
+  
+  nlme::lme(
+    fixed = stats::as.formula(formula_text),
+    random = ~ 1 | series_id,
+    correlation = nlme::corAR1(
+      form = ~ year_c | series_id
+    ),
+    data = data,
+    method = "REML",
+    na.action = stats::na.exclude,
+    control = nlme::lmeControl(
+      opt = "optim",
+      maxIter = 200,
+      msMaxIter = 200,
+      returnObject = TRUE
+    )
+  )
+}
+
+predict_nlme_fixed <- function(
+    model,
+    newdata,
+    outcome_label
+) {
+  design_matrix <- stats::model.matrix(
+    stats::delete.response(
+      stats::terms(model)
+    ),
+    data = newdata
+  )
+  
+  beta <- nlme::fixed.effects(model)
+  vcov_beta <- stats::vcov(model)
+  
+  linear_predictor <- as.numeric(
+    design_matrix %*% beta
+  )
+  
+  standard_error <- sqrt(
+    diag(
+      design_matrix %*%
+        vcov_beta %*%
+        t(design_matrix)
+    )
+  )
+  
+  newdata %>%
+    dplyr::mutate(
+      outcome = outcome_label,
+      estimate_log = linear_predictor,
+      se_log = standard_error,
+      conf_low_log =
+        estimate_log -
+        stats::qnorm(0.975) * se_log,
+      conf_high_log =
+        estimate_log +
+        stats::qnorm(0.975) * se_log,
+      estimate = exp(estimate_log),
+      conf_low = exp(conf_low_log),
+      conf_high = exp(conf_high_log)
+    )
+}
+
+summarise_model_change <- function(
+    prediction_data,
+    outcome_label
+) {
+  prediction_data %>%
+    dplyr::filter(
+      outcome == outcome_label,
+      year %in% endpoint_years
+    ) %>%
+    dplyr::select(
+      region,
+      sex,
+      year,
+      estimate,
+      conf_low,
+      conf_high
+    ) %>%
+    tidyr::pivot_wider(
+      names_from = year,
+      values_from = c(
+        estimate,
+        conf_low,
+        conf_high
+      ),
+      names_glue = "{.value}_{year}"
+    ) %>%
+    dplyr::mutate(
+      outcome = outcome_label,
+      absolute_change =
+        estimate_2022 -
+        estimate_2000,
+      percent_change =
+        100 *
+        (
+          estimate_2022 /
+            estimate_2000 -
+            1
+        )
+    ) %>%
+    dplyr::select(
+      outcome,
+      region,
+      sex,
+      estimate_2000,
+      conf_low_2000,
+      conf_high_2000,
+      estimate_2022,
+      conf_low_2022,
+      conf_high_2022,
+      absolute_change,
+      percent_change
+    )
+}
+
+model_diagnostics_table <- function(
+    fit,
+    model_name
+) {
+  if (!inherits(fit, "lme")) {
+    stop(
+      "model_diagnostics_table() expected an nlme::lme object for ",
+      model_name,
+      ", but received class: ",
+      paste(class(fit), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  
+  residuals_normalised <- stats::residuals(
+    fit,
+    type = "normalized"
+  )
+  
+  n_observations <- tryCatch(
+    nrow(
+      nlme::getData(fit)
+    ),
+    error = function(e) {
+      sum(
+        !is.na(residuals_normalised)
+      )
+    }
+  )
+  
+  fit_log_likelihood <- stats::logLik(fit)
+  fit_aic <- stats::AIC(fit)
+  fit_bic <- stats::BIC(fit)
+  
+  ar1_value <- tryCatch(
+    as.numeric(
+      stats::coef(
+        fit$modelStruct$corStruct,
+        unconstrained = FALSE
+      )
+    ),
+    error = function(e) NA_real_
+  )
+  
+  tibble::tibble(
+    model_name = model_name,
+    model_class = paste(class(fit), collapse = "; "),
+    estimation_method = fit$method,
+    n_observations = as.integer(n_observations),
+    aic = as.numeric(fit_aic),
+    bic = as.numeric(fit_bic),
+    log_likelihood = as.numeric(fit_log_likelihood),
+    residual_sd = stats::sd(
+      residuals_normalised,
+      na.rm = TRUE
+    ),
+    residual_mean = mean(
+      residuals_normalised,
+      na.rm = TRUE
+    ),
+    ar1 = ar1_value
+  )
+}
+
+# ---
+# Analysis subsets
+# ---
 
 df_both_clean <- df_all %>%
-  dplyr::filter(sex == "Both", !is.na(region)) %>%
-  dplyr::select(
-    iso3, country, region, sex, year,
-    dalys_rate, deaths_rate, incidence_rate, prevalence_rate,
-    yld_rate, yll_rate,
-    yll_yld_ratio,
-    yld_share_dalys, yll_share_dalys,
-    dplyr::any_of(c(
-      "health_exp_pc",
-      "health_exp_frac_rank",
-      "frac_rank",
-      "gdp_pc_ppp_constant",
-      "gdp_frac_rank",
-      "dalys_rate_lower", "dalys_rate_upper",
-      "deaths_rate_lower", "deaths_rate_upper",
-      "incidence_rate_lower", "incidence_rate_upper",
-      "prevalence_rate_lower", "prevalence_rate_upper",
-      "yld_rate_lower", "yld_rate_upper",
-      "yll_rate_lower", "yll_rate_upper",
-      "yll_yld_ratio_lower", "yll_yld_ratio_upper",
-      "yld_share_dalys_lower", "yld_share_dalys_upper",
-      "yll_share_dalys_lower", "yll_share_dalys_upper"
-    ))
+  dplyr::filter(
+    sex == "Both",
+    year %in% analysis_years,
+    !is.na(region)
+  ) %>%
+  dplyr::mutate(
+    region = factor(
+      region,
+      levels = region_levels
+    )
   ) %>%
   dplyr::distinct()
 
 df_sex_clean <- df_all %>%
-  dplyr::filter(sex %in% c("Male", "Female"), !is.na(region)) %>%
-  dplyr::select(
-    iso3, country, region, sex, year,
-    dalys_rate, deaths_rate, incidence_rate, prevalence_rate,
-    yld_rate, yll_rate,
-    yll_yld_ratio,
-    yld_share_dalys, yll_share_dalys,
-    dplyr::any_of(c(
-      "yll_yld_ratio_lower",
-      "yll_yld_ratio_upper"
-    ))
+  dplyr::filter(
+    sex %in% c("Male", "Female"),
+    year %in% analysis_years,
+    !is.na(region)
+  ) %>%
+  dplyr::mutate(
+    region = factor(
+      region,
+      levels = region_levels
+    ),
+    sex = factor(
+      as.character(sex),
+      levels = c("Male", "Female")
+    )
   ) %>%
   dplyr::distinct()
 
 expected_n_primary_countries <- df_both_clean %>%
-  dplyr::filter(year == 2022) %>%
-  dplyr::summarise(n = dplyr::n_distinct(iso3)) %>%
+  dplyr::filter(
+    year == 2022
+  ) %>%
+  dplyr::summarise(
+    n = dplyr::n_distinct(iso3)
+  ) %>%
   dplyr::pull(n)
 
-message("Countries in primary both-sex analysis: ", expected_n_primary_countries)
+message(
+  "Countries in primary both-sex analysis: ",
+  expected_n_primary_countries
+)
 
-### Europe-wide and regional summaries
+# ---
+# Equal-country summaries
+# ---
 
-europe_overall <- df_both_clean %>%
+europe_equal_country <- df_both_clean %>%
   dplyr::group_by(year) %>%
   dplyr::summarise(
-    n_countries = dplyr::n_distinct(iso3),
-    incidence_rate = mean(incidence_rate, na.rm = TRUE),
-    deaths_rate = mean(deaths_rate, na.rm = TRUE),
-    dalys_rate = mean(dalys_rate, na.rm = TRUE),
-    yll_rate = mean(yll_rate, na.rm = TRUE),
-    yld_rate = mean(yld_rate, na.rm = TRUE),
-    yll_yld_ratio_mean_country = mean(yll_yld_ratio, na.rm = TRUE),
-    yll_yld_ratio_aggregate = dplyr::if_else(
-      mean(yld_rate, na.rm = TRUE) > 0,
-      mean(yll_rate, na.rm = TRUE) / mean(yld_rate, na.rm = TRUE),
-      NA_real_
-    ),
-    yld_share_dalys = mean(yld_share_dalys, na.rm = TRUE),
-    yll_share_dalys = mean(yll_share_dalys, na.rm = TRUE),
+    n_countries =
+      dplyr::n_distinct(iso3),
+    
+    incidence_rate =
+      mean(
+        incidence_rate,
+        na.rm = TRUE
+      ),
+    
+    prevalence_rate =
+      mean(
+        prevalence_rate,
+        na.rm = TRUE
+      ),
+    
+    deaths_rate =
+      mean(
+        deaths_rate,
+        na.rm = TRUE
+      ),
+    
+    dalys_rate =
+      mean(
+        dalys_rate,
+        na.rm = TRUE
+      ),
+    
+    yll_rate =
+      mean(
+        yll_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_rate =
+      mean(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
+    mean_country_yld_share =
+      mean(
+        yld_share_dalys,
+        na.rm = TRUE
+      ),
+    
+    aggregate_yld_share =
+      mean(
+        yld_rate,
+        na.rm = TRUE
+      ) /
+      (
+        mean(
+          yll_rate,
+          na.rm = TRUE
+        ) +
+          mean(
+            yld_rate,
+            na.rm = TRUE
+          )
+      ),
+    
+    mean_country_yll_yld_ratio =
+      mean(
+        yll_yld_ratio,
+        na.rm = TRUE
+      ),
+    
+    aggregate_yll_yld_ratio =
+      mean(
+        yll_rate,
+        na.rm = TRUE
+      ) /
+      mean(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
     .groups = "drop"
   ) %>%
   dplyr::arrange(year)
 
-regional_trends <- df_both_clean %>%
-  dplyr::group_by(region, year) %>%
-  dplyr::summarise(
-    n_countries = dplyr::n_distinct(iso3),
-    incidence_rate = mean(incidence_rate, na.rm = TRUE),
-    deaths_rate = mean(deaths_rate, na.rm = TRUE),
-    yll_rate = mean(yll_rate, na.rm = TRUE),
-    yld_rate = mean(yld_rate, na.rm = TRUE),
-    yll_yld_ratio = mean(yll_yld_ratio, na.rm = TRUE),
-    yld_share_dalys = mean(yld_share_dalys, na.rm = TRUE),
-    yll_share_dalys = mean(yll_share_dalys, na.rm = TRUE),
-    .groups = "drop"
-  )
+# ---
+# Population-weighted summaries
+# ---
 
-region_summary <- df_both_clean %>%
-  dplyr::group_by(region) %>%
+europe_population_weighted <- df_both_clean %>%
+  dplyr::filter(
+    !is.na(population_wb),
+    population_wb > 0
+  ) %>%
+  dplyr::group_by(year) %>%
   dplyr::summarise(
-    ratio_2000 = mean(yll_yld_ratio[year == 2000], na.rm = TRUE),
-    ratio_2022 = mean(yll_yld_ratio[year == 2022], na.rm = TRUE),
-    absolute_change = ratio_2022 - ratio_2000,
-    percent_change = 100 * absolute_change / ratio_2000,
+    n_countries =
+      dplyr::n_distinct(iso3),
+    
+    population_total =
+      sum(
+        population_wb,
+        na.rm = TRUE
+      ),
+    
+    incidence_rate =
+      weighted_mean_safe(
+        incidence_rate,
+        population_wb
+      ),
+    
+    prevalence_rate =
+      weighted_mean_safe(
+        prevalence_rate,
+        population_wb
+      ),
+    
+    deaths_rate =
+      weighted_mean_safe(
+        deaths_rate,
+        population_wb
+      ),
+    
+    dalys_rate =
+      weighted_mean_safe(
+        dalys_rate,
+        population_wb
+      ),
+    
+    yll_rate =
+      weighted_mean_safe(
+        yll_rate,
+        population_wb
+      ),
+    
+    yld_rate =
+      weighted_mean_safe(
+        yld_rate,
+        population_wb
+      ),
+    
+    aggregate_yld_share =
+      yld_rate /
+      (
+        yll_rate +
+          yld_rate
+      ),
+    
+    aggregate_yll_yld_ratio =
+      yll_rate /
+      yld_rate,
+    
     .groups = "drop"
   ) %>%
-  dplyr::arrange(absolute_change)
+  dplyr::arrange(year)
 
-sex_region_trends <- df_sex_clean %>%
-  dplyr::group_by(sex, region, year) %>%
-  dplyr::summarise(
-    yll_yld_ratio = mean(yll_yld_ratio, na.rm = TRUE),
-    .groups = "drop"
-  )
+# ---
+# Endpoint change tables
+# ---
 
-sex_summary <- df_sex_clean %>%
-  dplyr::group_by(sex) %>%
-  dplyr::summarise(
-    ratio_2000 = mean(yll_yld_ratio[year == 2000], na.rm = TRUE),
-    ratio_2022 = mean(yll_yld_ratio[year == 2022], na.rm = TRUE),
-    absolute_change = ratio_2022 - ratio_2000,
-    percent_change = 100 * absolute_change / ratio_2000,
-    yll_2000 = mean(yll_rate[year == 2000], na.rm = TRUE),
-    yll_2022 = mean(yll_rate[year == 2022], na.rm = TRUE),
-    yld_2000 = mean(yld_rate[year == 2000], na.rm = TRUE),
-    yld_2022 = mean(yld_rate[year == 2022], na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  dplyr::arrange(sex)
-
-sex_gap_summary <- df_sex_clean %>%
-  dplyr::filter(region %in% c("Eastern Europe", "Western Europe")) %>%
-  dplyr::mutate(
-    region_short = dplyr::case_when(
-      region == "Eastern Europe" ~ "Eastern",
-      region == "Western Europe" ~ "Western",
-      TRUE ~ as.character(region)
-    )
-  ) %>%
-  dplyr::group_by(sex, region_short) %>%
-  dplyr::summarise(
-    ratio_2000 = mean(yll_yld_ratio[year == 2000], na.rm = TRUE),
-    ratio_2022 = mean(yll_yld_ratio[year == 2022], na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  tidyr::pivot_wider(
-    names_from = region_short,
-    values_from = c(ratio_2000, ratio_2022),
-    names_glue = "{.value}_{region_short}"
-  ) %>%
-  dplyr::mutate(
-    east_west_gap_2000 = ratio_2000_Eastern - ratio_2000_Western,
-    east_west_gap_2022 = ratio_2022_Eastern - ratio_2022_Western
-  )
-
-table_s7_sex_specific_summary_2000_2022 <- sex_summary %>%
-  dplyr::left_join(sex_gap_summary, by = "sex")
-
-### Country-level change and typology
-
-country_change_wide <- df_both_clean %>%
-  dplyr::filter(year %in% c(2000, 2022)) %>%
-  dplyr::select(
-    iso3, country, region, year,
-    yll_yld_ratio,
-    yll_rate,
-    yld_rate,
+equal_country_endpoint_changes <- dplyr::bind_rows(
+  extract_endpoint_change(
+    europe_equal_country,
+    incidence_rate,
+    "Age-standardised incidence rate",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
+    prevalence_rate,
+    "Age-standardised prevalence rate",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
     deaths_rate,
-    incidence_rate
+    "Age-standardised mortality rate",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
+    dalys_rate,
+    "Age-standardised DALY rate",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
+    yll_rate,
+    "Age-standardised YLL rate",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
+    yld_rate,
+    "Age-standardised YLD rate",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
+    mean_country_yld_share,
+    "Mean country-level YLD share of DALYs",
+    "Equal-country mean"
+  ),
+  extract_endpoint_change(
+    europe_equal_country,
+    mean_country_yll_yld_ratio,
+    "Mean country-level YLL:YLD ratio",
+    "Equal-country mean"
+  )
+)
+
+population_weighted_endpoint_changes <- dplyr::bind_rows(
+  extract_endpoint_change(
+    europe_population_weighted,
+    incidence_rate,
+    "Age-standardised incidence rate",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    prevalence_rate,
+    "Age-standardised prevalence rate",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    deaths_rate,
+    "Age-standardised mortality rate",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    dalys_rate,
+    "Age-standardised DALY rate",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    yll_rate,
+    "Age-standardised YLL rate",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    yld_rate,
+    "Age-standardised YLD rate",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    aggregate_yld_share,
+    "Aggregate YLD share of DALYs",
+    "Population-weighted"
+  ),
+  extract_endpoint_change(
+    europe_population_weighted,
+    aggregate_yll_yld_ratio,
+    "Aggregate YLL:YLD ratio",
+    "Population-weighted"
+  )
+)
+
+table_s2_european_burden_estimates_2000_2022 <-
+  dplyr::bind_rows(
+    equal_country_endpoint_changes,
+    population_weighted_endpoint_changes
+  )
+
+# ---
+# Regional summaries
+# ---
+
+regional_trends <- df_both_clean %>%
+  dplyr::group_by(
+    region,
+    year
   ) %>%
-  dplyr::distinct() %>%
+  dplyr::summarise(
+    n_countries =
+      dplyr::n_distinct(iso3),
+    
+    incidence_rate =
+      mean(
+        incidence_rate,
+        na.rm = TRUE
+      ),
+    
+    prevalence_rate =
+      mean(
+        prevalence_rate,
+        na.rm = TRUE
+      ),
+    
+    deaths_rate =
+      mean(
+        deaths_rate,
+        na.rm = TRUE
+      ),
+    
+    yll_rate =
+      mean(
+        yll_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_rate =
+      mean(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
+    mean_country_yld_share =
+      mean(
+        yld_share_dalys,
+        na.rm = TRUE
+      ),
+    
+    mean_country_yll_yld_ratio =
+      mean(
+        yll_yld_ratio,
+        na.rm = TRUE
+      ),
+    
+    .groups = "drop"
+  )
+
+regional_endpoint_summary <- regional_trends %>%
+  dplyr::filter(
+    year %in% endpoint_years
+  ) %>%
   tidyr::pivot_wider(
     names_from = year,
     values_from = c(
-      yll_yld_ratio,
+      n_countries,
+      incidence_rate,
+      prevalence_rate,
+      deaths_rate,
       yll_rate,
       yld_rate,
-      deaths_rate,
-      incidence_rate
+      mean_country_yld_share,
+      mean_country_yll_yld_ratio
     ),
     names_glue = "{.value}_{year}"
+  ) %>%
+  dplyr::mutate(
+    yll_absolute_change =
+      yll_rate_2022 -
+      yll_rate_2000,
+    
+    yll_percent_change =
+      safe_percent_change(
+        yll_rate_2000,
+        yll_rate_2022
+      ),
+    
+    yld_absolute_change =
+      yld_rate_2022 -
+      yld_rate_2000,
+    
+    yld_percent_change =
+      safe_percent_change(
+        yld_rate_2000,
+        yld_rate_2022
+      ),
+    
+    yld_share_absolute_change =
+      mean_country_yld_share_2022 -
+      mean_country_yld_share_2000,
+    
+    ratio_absolute_change =
+      mean_country_yll_yld_ratio_2022 -
+      mean_country_yll_yld_ratio_2000,
+    
+    ratio_percent_change =
+      safe_percent_change(
+        mean_country_yll_yld_ratio_2000,
+        mean_country_yll_yld_ratio_2022
+      )
+  ) %>%
+  dplyr::arrange(region)
+
+# ---
+# Country-level component change
+# ---
+
+country_change <- df_both_clean %>%
+  dplyr::filter(
+    year %in% endpoint_years
+  ) %>%
+  dplyr::select(
+    iso3,
+    country,
+    region,
+    year,
+    incidence_rate,
+    prevalence_rate,
+    deaths_rate,
+    dalys_rate,
+    yll_rate,
+    yld_rate,
+    yld_share_dalys,
+    yll_yld_ratio,
+    population_wb
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = year,
+    values_from = c(
+      incidence_rate,
+      prevalence_rate,
+      deaths_rate,
+      dalys_rate,
+      yll_rate,
+      yld_rate,
+      yld_share_dalys,
+      yll_yld_ratio,
+      population_wb
+    ),
+    names_glue = "{.value}_{year}"
+  ) %>%
+  dplyr::mutate(
+    yll_absolute_change =
+      yll_rate_2022 -
+      yll_rate_2000,
+    
+    yll_percent_change =
+      safe_percent_change(
+        yll_rate_2000,
+        yll_rate_2022
+      ),
+    
+    yld_absolute_change =
+      yld_rate_2022 -
+      yld_rate_2000,
+    
+    yld_percent_change =
+      safe_percent_change(
+        yld_rate_2000,
+        yld_rate_2022
+      ),
+    
+    ratio_absolute_change =
+      yll_yld_ratio_2022 -
+      yll_yld_ratio_2000,
+    
+    ratio_percent_change =
+      safe_percent_change(
+        yll_yld_ratio_2000,
+        yll_yld_ratio_2022
+      ),
+    
+    yld_share_absolute_change =
+      yld_share_dalys_2022 -
+      yld_share_dalys_2000,
+    
+    component_pattern =
+      dplyr::case_when(
+        yll_percent_change < 0 &
+          yld_percent_change > 0 ~
+          "YLL decreased; YLD increased",
+        
+        yll_percent_change < 0 &
+          yld_percent_change <= 0 ~
+          "YLL and YLD decreased",
+        
+        yll_percent_change >= 0 &
+          yld_percent_change > 0 ~
+          "YLL and YLD increased",
+        
+        yll_percent_change >= 0 &
+          yld_percent_change <= 0 ~
+          "YLL increased; YLD decreased or remained stable",
+        
+        TRUE ~
+          "Unclassified"
+      )
+  ) %>%
+  dplyr::arrange(
+    region,
+    country
   )
 
 assert_unique_keys(
-  data = country_change_wide,
+  data = country_change,
   keys = c("iso3"),
-  data_name = "country_change_wide"
+  data_name = "country_change"
 )
 
-country_change <- country_change_wide %>%
+country_pattern_counts <- country_change %>%
+  dplyr::count(
+    component_pattern,
+    name = "n_countries"
+  ) %>%
   dplyr::mutate(
-    change_yll_yld_ratio = yll_yld_ratio_2022 - yll_yld_ratio_2000,
-    change_yll_rate = yll_rate_2022 - yll_rate_2000,
-    change_yld_rate = yld_rate_2022 - yld_rate_2000,
-    change_deaths_rate = deaths_rate_2022 - deaths_rate_2000,
-    change_incidence_rate = incidence_rate_2022 - incidence_rate_2000,
-    yll_percent_change = 100 * change_yll_rate / yll_rate_2000,
-    yld_percent_change = 100 * change_yld_rate / yld_rate_2000,
-    ratio_percent_change = 100 * change_yll_yld_ratio / yll_yld_ratio_2000
+    percent_countries =
+      100 *
+      n_countries /
+      sum(n_countries)
   ) %>%
-  dplyr::arrange(change_yll_yld_ratio)
-
-country_transition_typology <- country_change %>%
-  dplyr::mutate(
-    ratio_absolute_decline = yll_yld_ratio_2000 - yll_yld_ratio_2022,
-    ratio_percent_decline = 100 * ratio_absolute_decline / yll_yld_ratio_2000,
-    ratio_2022_group = dplyr::case_when(
-      yll_yld_ratio_2022 <= stats::median(yll_yld_ratio_2022, na.rm = TRUE) ~
-        "Low residual fatal burden",
-      TRUE ~ "High residual fatal burden"
-    ),
-    decline_group = dplyr::case_when(
-      ratio_absolute_decline >= stats::median(ratio_absolute_decline, na.rm = TRUE) ~
-        "Large decline",
-      TRUE ~ "Small decline"
-    ),
-    transition_category = dplyr::case_when(
-      ratio_2022_group == "Low residual fatal burden" & decline_group == "Large decline" ~
-        "Advanced transition",
-      ratio_2022_group == "Low residual fatal burden" & decline_group == "Small decline" ~
-        "Established low-fatal-burden state",
-      ratio_2022_group == "High residual fatal burden" & decline_group == "Large decline" ~
-        "Improving but delayed transition",
-      ratio_2022_group == "High residual fatal burden" & decline_group == "Small decline" ~
-        "Delayed transition",
-      TRUE ~ "Unclassified"
-    )
-  ) %>%
-  dplyr::select(
-    iso3, country, region,
-    yll_yld_ratio_2000,
-    yll_yld_ratio_2022,
-    ratio_absolute_decline,
-    ratio_percent_decline,
-    yll_rate_2000,
-    yll_rate_2022,
-    yll_percent_change,
-    yld_rate_2000,
-    yld_rate_2022,
-    yld_percent_change,
-    transition_category
-  ) %>%
-  dplyr::arrange(region, transition_category, yll_yld_ratio_2022)
-
-country_transition_quadrant <- country_change %>%
-  dplyr::mutate(
-    quadrant = dplyr::case_when(
-      yll_percent_change < 0 & yld_percent_change > 0 ~ "YLL decreased; YLD increased",
-      yll_percent_change < 0 & yld_percent_change <= 0 ~ "YLL decreased; YLD decreased or stable",
-      yll_percent_change >= 0 & yld_percent_change > 0 ~ "YLL increased or stable; YLD increased",
-      yll_percent_change >= 0 & yld_percent_change <= 0 ~ "YLL increased or stable; YLD decreased or stable",
-      TRUE ~ "Unclassified"
-    )
-  ) %>%
-  dplyr::select(
-    iso3, country, region,
-    yll_percent_change,
-    yld_percent_change,
-    yll_yld_ratio_2000,
-    yll_yld_ratio_2022,
-    quadrant
+  dplyr::arrange(
+    dplyr::desc(n_countries)
   )
 
-### Sensitivity and supplementary summaries
+# ---
+# Between-country dispersion
+# ---
 
-overall_ratio_change <- europe_overall %>%
-  dplyr::filter(year %in% c(2000, 2022)) %>%
+inequality_dispersion <- df_both_clean %>%
+  dplyr::group_by(year) %>%
   dplyr::summarise(
-    ratio_2000 = yll_yld_ratio_mean_country[year == 2000],
-    ratio_2022 = yll_yld_ratio_mean_country[year == 2022],
-    absolute_change = ratio_2022 - ratio_2000,
-    percent_change = 100 * absolute_change / ratio_2000,
+    yll_sd =
+      stats::sd(
+        yll_rate,
+        na.rm = TRUE
+      ),
+    
+    yll_iqr =
+      stats::IQR(
+        yll_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_sd =
+      stats::sd(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_iqr =
+      stats::IQR(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
+    ratio_sd =
+      stats::sd(
+        yll_yld_ratio,
+        na.rm = TRUE
+      ),
+    
+    ratio_iqr =
+      stats::IQR(
+        yll_yld_ratio,
+        na.rm = TRUE
+      ),
+    
     .groups = "drop"
   )
 
+# ---
+# Leave-one-country-out sensitivity
+# ---
+
 leave_one_country_out <- purrr::map_dfr(
-  sort(unique(df_both_clean$iso3)),
+  sort(
+    unique(
+      df_both_clean$iso3
+    )
+  ),
   function(drop_iso3) {
-    
     dropped_country <- df_both_clean %>%
-      dplyr::filter(iso3 == drop_iso3) %>%
+      dplyr::filter(
+        iso3 == drop_iso3
+      ) %>%
       dplyr::distinct(country) %>%
       dplyr::pull(country) %>%
       dplyr::first()
     
-    df_both_clean %>%
-      dplyr::filter(iso3 != drop_iso3) %>%
+    summary_data <- df_both_clean %>%
+      dplyr::filter(
+        iso3 != drop_iso3
+      ) %>%
       dplyr::group_by(year) %>%
       dplyr::summarise(
-        yll_yld_ratio = mean(yll_yld_ratio, na.rm = TRUE),
+        yll_rate =
+          mean(
+            yll_rate,
+            na.rm = TRUE
+          ),
+        
+        yld_rate =
+          mean(
+            yld_rate,
+            na.rm = TRUE
+          ),
+        
+        yld_share =
+          mean(
+            yld_share_dalys,
+            na.rm = TRUE
+          ),
+        
+        ratio =
+          mean(
+            yll_yld_ratio,
+            na.rm = TRUE
+          ),
+        
         .groups = "drop"
       ) %>%
-      dplyr::filter(year %in% c(2000, 2022)) %>%
+      dplyr::filter(
+        year %in% endpoint_years
+      ) %>%
       tidyr::pivot_wider(
         names_from = year,
-        values_from = yll_yld_ratio,
-        names_prefix = "ratio_"
-      ) %>%
+        values_from = c(
+          yll_rate,
+          yld_rate,
+          yld_share,
+          ratio
+        ),
+        names_glue = "{.value}_{year}"
+      )
+    
+    summary_data %>%
       dplyr::mutate(
         dropped_iso3 = drop_iso3,
         dropped_country = dropped_country,
-        absolute_change = ratio_2022 - ratio_2000,
-        percent_change = 100 * absolute_change / ratio_2000
+        
+        yll_percent_change =
+          safe_percent_change(
+            yll_rate_2000,
+            yll_rate_2022
+          ),
+        
+        yld_percent_change =
+          safe_percent_change(
+            yld_rate_2000,
+            yld_rate_2022
+          ),
+        
+        yld_share_absolute_change =
+          yld_share_2022 -
+          yld_share_2000,
+        
+        ratio_percent_change =
+          safe_percent_change(
+            ratio_2000,
+            ratio_2022
+          )
       )
   }
 ) %>%
-  dplyr::arrange(percent_change)
-
-burden_share_trends <- df_both_clean %>%
-  dplyr::group_by(region, year) %>%
-  dplyr::summarise(
-    yld_share_dalys = mean(yld_share_dalys, na.rm = TRUE),
-    yll_share_dalys = mean(yll_share_dalys, na.rm = TRUE),
-    .groups = "drop"
-  ) %>%
-  tidyr::pivot_longer(
-    cols = c(yld_share_dalys, yll_share_dalys),
-    names_to = "component",
-    values_to = "share"
-  ) %>%
-  dplyr::mutate(
-    component = dplyr::recode(
-      component,
-      yld_share_dalys = "YLD share of DALYs",
-      yll_share_dalys = "YLL share of DALYs"
-    )
+  dplyr::arrange(
+    ratio_percent_change
   )
 
-regional_ratio_normalised <- regional_trends %>%
-  dplyr::group_by(region) %>%
-  dplyr::arrange(year, .by_group = TRUE) %>%
-  dplyr::mutate(
-    yll_yld_ratio_normalised = yll_yld_ratio / yll_yld_ratio[year == 2000]
-  ) %>%
-  dplyr::ungroup()
+# ---
+# Equal-country versus population-weighted sensitivity
+# ---
 
-europe_ratio_estimand_sensitivity <- europe_overall %>%
-  dplyr::select(
-    year,
-    n_countries,
-    yll_yld_ratio_mean_country,
-    yll_yld_ratio_aggregate
-  ) %>%
-  tidyr::pivot_longer(
-    cols = c(yll_yld_ratio_mean_country, yll_yld_ratio_aggregate),
-    names_to = "estimand",
-    values_to = "yll_yld_ratio"
-  ) %>%
-  dplyr::mutate(
-    estimand = dplyr::recode(
-      estimand,
-      yll_yld_ratio_mean_country = "Mean of country-level ratios",
-      yll_yld_ratio_aggregate = "Ratio of mean YLL and YLD rates"
+estimand_sensitivity <- dplyr::bind_rows(
+  europe_equal_country %>%
+    dplyr::transmute(
+      year,
+      estimand = "Equal-country mean",
+      yll_rate,
+      yld_rate,
+      yld_share_dalys =
+        mean_country_yld_share,
+      yll_yld_ratio =
+        mean_country_yll_yld_ratio
+    ),
+  
+  europe_population_weighted %>%
+    dplyr::transmute(
+      year,
+      estimand = "Population-weighted",
+      yll_rate,
+      yld_rate,
+      yld_share_dalys =
+        aggregate_yld_share,
+      yll_yld_ratio =
+        aggregate_yll_yld_ratio
     )
-  )
-
-has_ratio_ui_inputs <- all(
-  c(
-    "yll_rate_lower", "yll_rate_upper",
-    "yld_rate_lower", "yld_rate_upper"
-  ) %in% names(df_both_clean)
 )
 
-if (has_ratio_ui_inputs) {
-  
-  europe_component_ui <- df_both_clean %>%
-    dplyr::group_by(year) %>%
-    dplyr::summarise(
-      yll_rate = mean(yll_rate, na.rm = TRUE),
-      yll_rate_lower = mean(yll_rate_lower, na.rm = TRUE),
-      yll_rate_upper = mean(yll_rate_upper, na.rm = TRUE),
-      yld_rate = mean(yld_rate, na.rm = TRUE),
-      yld_rate_lower = mean(yld_rate_lower, na.rm = TRUE),
-      yld_rate_upper = mean(yld_rate_upper, na.rm = TRUE),
-      .groups = "drop"
-    )
-  
-  europe_ratio_simulated_ui <- purrr::pmap_dfr(
-    europe_component_ui,
-    function(year, yll_rate, yll_rate_lower, yll_rate_upper,
-             yld_rate, yld_rate_lower, yld_rate_upper) {
-      simulate_ratio_ui(
-        yll_mean = yll_rate,
-        yll_lower = yll_rate_lower,
-        yll_upper = yll_rate_upper,
-        yld_mean = yld_rate,
-        yld_lower = yld_rate_lower,
-        yld_upper = yld_rate_upper,
-        seed = year
-      ) %>%
-        dplyr::mutate(year = year)
-    }
+# ---
+# Sex-specific descriptive summaries
+# ---
+
+sex_summary <- df_sex_clean %>%
+  dplyr::group_by(
+    sex,
+    year
   ) %>%
-    dplyr::select(year, ratio_mean, ratio_lower, ratio_upper)
-  
-} else {
-  
-  europe_ratio_simulated_ui <- tibble::tibble()
-  
-  message("Simulated ratio uncertainty skipped: required GBD uncertainty columns unavailable.")
-}
-
-regional_component_decomposition_2022 <- regional_trends %>%
-  dplyr::filter(year == 2022) %>%
-  dplyr::select(region, n_countries, yll_rate, yld_rate, yll_yld_ratio)
-
-ineq_dispersion <- df_both_clean %>%
-  dplyr::group_by(year) %>%
   dplyr::summarise(
-    sd_ratio = stats::sd(yll_yld_ratio, na.rm = TRUE),
-    iqr_ratio = stats::IQR(yll_yld_ratio, na.rm = TRUE),
+    n_countries =
+      dplyr::n_distinct(iso3),
+    
+    yll_rate =
+      mean(
+        yll_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_rate =
+      mean(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_share_dalys =
+      mean(
+        yld_share_dalys,
+        na.rm = TRUE
+      ),
+    
+    yll_yld_ratio =
+      mean(
+        yll_yld_ratio,
+        na.rm = TRUE
+      ),
+    
     .groups = "drop"
   )
 
-### Mixed models
-
-model_data <- df_all %>%
+sex_endpoint_summary <- sex_summary %>%
   dplyr::filter(
-    sex %in% c("Male", "Female"),
-    !is.na(region),
+    year %in% endpoint_years
+  ) %>%
+  tidyr::pivot_wider(
+    names_from = year,
+    values_from = c(
+      n_countries,
+      yll_rate,
+      yld_rate,
+      yld_share_dalys,
+      yll_yld_ratio
+    ),
+    names_glue = "{.value}_{year}"
+  ) %>%
+  dplyr::mutate(
+    yll_percent_change =
+      safe_percent_change(
+        yll_rate_2000,
+        yll_rate_2022
+      ),
+    
+    yld_percent_change =
+      safe_percent_change(
+        yld_rate_2000,
+        yld_rate_2022
+      ),
+    
+    ratio_percent_change =
+      safe_percent_change(
+        yll_yld_ratio_2000,
+        yll_yld_ratio_2022
+      )
+  )
+
+# ---
+# Longitudinal models
+# ---
+
+model_data <- df_sex_clean %>%
+  dplyr::filter(
+    !is.na(yll_rate),
+    yll_rate > 0,
+    !is.na(yld_rate),
+    yld_rate > 0,
     !is.na(yll_yld_ratio),
     yll_yld_ratio > 0
   ) %>%
   dplyr::mutate(
     year_c = year - 2000,
-    sex = factor(sex, levels = c("Male", "Female")),
     region = factor(
       region,
-      levels = c(
-        "Eastern Europe",
-        "Northern Europe",
-        "Southern Europe",
-        "Western Europe"
+      levels = region_levels
+    ),
+    sex = factor(
+      sex,
+      levels = c("Male", "Female")
+    ),
+    series_id = factor(
+      interaction(
+        iso3,
+        sex,
+        drop = TRUE,
+        lex.order = TRUE
       )
     )
   )
 
-mixed_model <- tryCatch(
-  lme4::lmer(
-    yll_yld_ratio ~ year_c * region * sex + (1 + year_c | iso3),
-    data = model_data,
-    REML = FALSE,
-    control = lme4::lmerControl(
-      optimizer = "bobyqa",
-      optCtrl = list(maxfun = 200000)
-    )
+series_coverage_check <- model_data %>%
+  dplyr::count(
+    series_id,
+    name = "n_years"
+  )
+
+if (any(series_coverage_check$n_years < 2)) {
+  stop(
+    "At least one country-sex series has fewer than two observations.",
+    call. = FALSE
+  )
+}
+
+model_yll <- fit_nlme_model(
+  outcome = yll_rate,
+  data = model_data,
+  spline_df = 3
+)
+
+model_yld <- fit_nlme_model(
+  outcome = yld_rate,
+  data = model_data,
+  spline_df = 3
+)
+
+model_ratio <- fit_nlme_model(
+  outcome = yll_yld_ratio,
+  data = model_data,
+  spline_df = 3
+)
+
+prediction_grid <- tidyr::expand_grid(
+  year = endpoint_years,
+  region = factor(
+    region_levels,
+    levels = region_levels
   ),
-  error = function(e) {
-    message("Random-slope model failed. Fitting random-intercept model.")
-    lme4::lmer(
-      yll_yld_ratio ~ year_c * region * sex + (1 | iso3),
-      data = model_data,
-      REML = FALSE,
-      control = lme4::lmerControl(
-        optimizer = "bobyqa",
-        optCtrl = list(maxfun = 200000)
-      )
-    )
-  }
-)
-
-model_fixed_effects <- broom.mixed::tidy(
-  mixed_model,
-  effects = "fixed",
-  conf.int = TRUE
-)
-
-model_log <- tryCatch(
-  lme4::lmer(
-    log(yll_yld_ratio) ~ year_c * region * sex + (1 + year_c | iso3),
-    data = model_data,
-    REML = FALSE,
-    control = lme4::lmerControl(
-      optimizer = "bobyqa",
-      optCtrl = list(maxfun = 200000)
-    )
-  ),
-  error = function(e) {
-    message("Log-scale random-slope model failed. Fitting random-intercept model.")
-    lme4::lmer(
-      log(yll_yld_ratio) ~ year_c * region * sex + (1 | iso3),
-      data = model_data,
-      REML = FALSE,
-      control = lme4::lmerControl(
-        optimizer = "bobyqa",
-        optCtrl = list(maxfun = 200000)
-      )
-    )
-  }
-)
-
-model_log_fixed_effects <- broom.mixed::tidy(
-  model_log,
-  effects = "fixed",
-  conf.int = TRUE
+  sex = factor(
+    c("Male", "Female"),
+    levels = c("Male", "Female")
+  )
 ) %>%
   dplyr::mutate(
-    exp_estimate = exp(estimate),
-    exp_conf_low = exp(conf.low),
-    exp_conf_high = exp(conf.high)
+    year_c = year - 2000,
+    series_id = factor(
+      interaction(
+        region,
+        sex,
+        drop = TRUE,
+        lex.order = TRUE
+      )
+    )
   )
 
-sex_model_terms <- model_fixed_effects %>%
-  dplyr::filter(
-    term %in% c(
-      "sexFemale",
-      "year_c:sexFemale",
-      "regionNorthern Europe:sexFemale",
-      "regionSouthern Europe:sexFemale",
-      "regionWestern Europe:sexFemale",
-      "year_c:regionNorthern Europe:sexFemale",
-      "year_c:regionSouthern Europe:sexFemale",
-      "year_c:regionWestern Europe:sexFemale"
-    )
+assert_unique_keys(
+  data = prediction_grid,
+  keys = c("region", "sex", "year"),
+  data_name = "prediction_grid"
+)
+
+prediction_yll <- predict_nlme_fixed(
+  model = model_yll,
+  newdata = prediction_grid,
+  outcome_label = "YLL rate"
+)
+
+prediction_yld <- predict_nlme_fixed(
+  model = model_yld,
+  newdata = prediction_grid,
+  outcome_label = "YLD rate"
+)
+
+prediction_ratio <- predict_nlme_fixed(
+  model = model_ratio,
+  newdata = prediction_grid,
+  outcome_label = "YLL:YLD ratio"
+)
+
+model_predictions <- dplyr::bind_rows(
+  prediction_yll,
+  prediction_yld,
+  prediction_ratio
+)
+
+model_change_summary <- dplyr::bind_rows(
+  summarise_model_change(
+    model_predictions,
+    "YLL rate"
+  ),
+  summarise_model_change(
+    model_predictions,
+    "YLD rate"
+  ),
+  summarise_model_change(
+    model_predictions,
+    "YLL:YLD ratio"
+  )
+)
+
+model_fixed_effects <- dplyr::bind_rows(
+  broom::tidy(
+    model_yll,
+    effects = "fixed",
+    conf.int = TRUE
   ) %>%
-  dplyr::arrange(term)
-
-### Therapy-era context
-
-era_data <- model_data %>%
-  dplyr::mutate(
-    era = dplyr::case_when(
-      year <= 2007 ~ "First-generation novel agents",
-      year <= 2015 ~ "Triplet combinations",
-      TRUE ~ "Monoclonal antibodies and quadruplets"
+    dplyr::mutate(
+      model = "Spline model: log YLL rate"
     ),
-    era = factor(
-      era,
-      levels = c(
-        "First-generation novel agents",
-        "Triplet combinations",
-        "Monoclonal antibodies and quadruplets"
-      )
+  
+  broom::tidy(
+    model_yld,
+    effects = "fixed",
+    conf.int = TRUE
+  ) %>%
+    dplyr::mutate(
+      model = "Spline model: log YLD rate"
+    ),
+  
+  broom::tidy(
+    model_ratio,
+    effects = "fixed",
+    conf.int = TRUE
+  ) %>%
+    dplyr::mutate(
+      model = "Spline model: log YLL:YLD ratio"
     )
+)
+
+model_diagnostics <- dplyr::bind_rows(
+  model_diagnostics_table(
+    fit = model_yll,
+    model_name = "Spline model: log YLL rate"
+  ),
+  model_diagnostics_table(
+    fit = model_yld,
+    model_name = "Spline model: log YLD rate"
+  ),
+  model_diagnostics_table(
+    fit = model_ratio,
+    model_name = "Spline model: log YLL:YLD ratio"
+  )
+) %>%
+  dplyr::rename(
+    model = model_name
   )
 
-therapy_era_slopes <- era_data %>%
-  dplyr::group_by(era, region) %>%
-  dplyr::summarise(
-    n_obs = dplyr::n(),
-    mean_ratio = mean(yll_yld_ratio, na.rm = TRUE),
-    slope_per_year = tryCatch({
-      fit <- stats::lm(
-        yll_yld_ratio ~ year,
-        data = dplyr::pick(year, yll_yld_ratio)
-      )
-      unname(stats::coef(fit)[["year"]])
-    }, error = function(e) NA_real_),
-    .groups = "drop"
-  ) %>%
-  dplyr::arrange(era, region)
+# ---
+# Model diagnostic data
+# ---
 
-### External-source concordance
+model_diagnostic_data <- dplyr::bind_rows(
+  tibble::tibble(
+    model = "YLL",
+    fitted =
+      stats::fitted(model_yll),
+    residual =
+      stats::residuals(
+        model_yll,
+        type = "normalized"
+      )
+  ),
+  
+  tibble::tibble(
+    model = "YLD",
+    fitted =
+      stats::fitted(model_yld),
+    residual =
+      stats::residuals(
+        model_yld,
+        type = "normalized"
+      )
+  ),
+  
+  tibble::tibble(
+    model = "YLL:YLD ratio",
+    fitted =
+      stats::fitted(model_ratio),
+    residual =
+      stats::residuals(
+        model_ratio,
+        type = "normalized"
+      )
+  )
+)
+
+# ---
+# Health-expenditure analysis
+# ---
+
+health_exp_2022 <- df_both_clean %>%
+  dplyr::filter(
+    year == 2022,
+    !is.na(health_exp_pc_ppp_observed),
+    health_exp_pc_ppp_observed > 0,
+    !is.na(yll_yld_ratio),
+    yll_yld_ratio > 0
+  ) %>%
+  dplyr::transmute(
+    iso3,
+    country,
+    region = factor(
+      region,
+      levels = region_levels
+    ),
+    health_exp_pc_ppp =
+      health_exp_pc_ppp_observed,
+    log_health_exp_pc_ppp =
+      log_health_exp_pc_ppp,
+    yll_yld_ratio,
+    log_yll_yld_ratio =
+      log(yll_yld_ratio)
+  ) %>%
+  dplyr::distinct()
+
+health_exp_correlation_2022 <- health_exp_2022 %>%
+  dplyr::summarise(
+    n_countries =
+      dplyr::n_distinct(iso3),
+    
+    pearson_r =
+      stats::cor(
+        log_health_exp_pc_ppp,
+        yll_yld_ratio,
+        use = "complete.obs",
+        method = "pearson"
+      ),
+    
+    spearman_rho =
+      stats::cor(
+        health_exp_pc_ppp,
+        yll_yld_ratio,
+        use = "complete.obs",
+        method = "spearman"
+      )
+  )
+
+fit_health_unadjusted <- stats::lm(
+  yll_yld_ratio ~ log_health_exp_pc_ppp,
+  data = health_exp_2022
+)
+
+fit_health_region_adjusted <- stats::lm(
+  yll_yld_ratio ~
+    log_health_exp_pc_ppp +
+    region,
+  data = health_exp_2022
+)
+
+fit_health_log_outcome <- stats::lm(
+  log_yll_yld_ratio ~
+    log_health_exp_pc_ppp +
+    region,
+  data = health_exp_2022
+)
+
+health_exp_regression_results <- dplyr::bind_rows(
+  robust_lm_tidy(
+    fit_health_unadjusted
+  ) %>%
+    dplyr::mutate(
+      model =
+        "Unadjusted ratio model"
+    ),
+  
+  robust_lm_tidy(
+    fit_health_region_adjusted
+  ) %>%
+    dplyr::mutate(
+      model =
+        "Region-adjusted ratio model"
+    ),
+  
+  robust_lm_tidy(
+    fit_health_log_outcome
+  ) %>%
+    dplyr::mutate(
+      model =
+        "Region-adjusted log-ratio model"
+    )
+)
+
+health_exp_model_fit <- tibble::tibble(
+  model = c(
+    "Unadjusted ratio model",
+    "Region-adjusted ratio model",
+    "Region-adjusted log-ratio model"
+  ),
+  n_countries = c(
+    stats::nobs(fit_health_unadjusted),
+    stats::nobs(fit_health_region_adjusted),
+    stats::nobs(fit_health_log_outcome)
+  ),
+  r_squared = c(
+    summary(fit_health_unadjusted)$r.squared,
+    summary(fit_health_region_adjusted)$r.squared,
+    summary(fit_health_log_outcome)$r.squared
+  ),
+  adjusted_r_squared = c(
+    summary(fit_health_unadjusted)$adj.r.squared,
+    summary(fit_health_region_adjusted)$adj.r.squared,
+    summary(fit_health_log_outcome)$adj.r.squared
+  )
+)
+
+health_exp_influence <- broom::augment(
+  fit_health_region_adjusted,
+  data = health_exp_2022
+) %>%
+  dplyr::transmute(
+    iso3,
+    country,
+    region,
+    health_exp_pc_ppp,
+    log_health_exp_pc_ppp,
+    yll_yld_ratio,
+    fitted = .fitted,
+    residual = .resid,
+    standardised_residual = .std.resid,
+    leverage = .hat,
+    cooks_distance = .cooksd
+  ) %>%
+  dplyr::arrange(
+    dplyr::desc(cooks_distance)
+  )
+
+health_exp_leave_one_out <- purrr::map_dfr(
+  health_exp_2022$iso3,
+  function(drop_iso3) {
+    analysis_data <- health_exp_2022 %>%
+      dplyr::filter(
+        iso3 != drop_iso3
+      )
+    
+    dropped_country <- health_exp_2022 %>%
+      dplyr::filter(
+        iso3 == drop_iso3
+      ) %>%
+      dplyr::pull(country) %>%
+      dplyr::first()
+    
+    fit <- stats::lm(
+      yll_yld_ratio ~
+        log_health_exp_pc_ppp +
+        region,
+      data = analysis_data
+    )
+    
+    robust_result <- robust_lm_tidy(
+      fit
+    ) %>%
+      dplyr::filter(
+        term == "log_health_exp_pc_ppp"
+      )
+    
+    robust_result %>%
+      dplyr::mutate(
+        dropped_iso3 = drop_iso3,
+        dropped_country = dropped_country,
+        n_countries = nrow(analysis_data)
+      )
+  }
+) %>%
+  dplyr::arrange(estimate)
+
+# ---
+# Nominal-expenditure and GDP sensitivity analyses
+# ---
+
+nominal_health_exp_2022 <- df_both_clean %>%
+  dplyr::filter(
+    year == 2022,
+    !is.na(health_exp_pc_nominal_sensitivity),
+    health_exp_pc_nominal_sensitivity > 0,
+    !is.na(yll_yld_ratio)
+  ) %>%
+  dplyr::mutate(
+    log_health_exp_pc_nominal_sensitivity =
+      log(
+        health_exp_pc_nominal_sensitivity
+      )
+  )
+
+fit_nominal_sensitivity <- stats::lm(
+  yll_yld_ratio ~
+    log_health_exp_pc_nominal_sensitivity +
+    region,
+  data = nominal_health_exp_2022
+)
+
+nominal_health_exp_sensitivity_results <-
+  robust_lm_tidy(
+    fit_nominal_sensitivity
+  ) %>%
+  dplyr::mutate(
+    model =
+      "Region-adjusted nominal expenditure sensitivity"
+  )
+
+gdp_2022 <- df_both_clean %>%
+  dplyr::filter(
+    year == 2022,
+    !is.na(gdp_pc_ppp_constant),
+    gdp_pc_ppp_constant > 0,
+    !is.na(yll_yld_ratio)
+  ) %>%
+  dplyr::mutate(
+    log_gdp_pc_ppp =
+      log(gdp_pc_ppp_constant)
+  )
+
+fit_gdp_sensitivity <- stats::lm(
+  yll_yld_ratio ~
+    log_gdp_pc_ppp +
+    region,
+  data = gdp_2022
+)
+
+gdp_sensitivity_results <- robust_lm_tidy(
+  fit_gdp_sensitivity
+) %>%
+  dplyr::mutate(
+    model =
+      "Region-adjusted GDP PPP sensitivity"
+  )
+
+# ---
+# Cross-source comparison analyses
+# ---
 
 ecis_asr_col <- dplyr::case_when(
-  "ecis_prevalence_asr" %in% names(comparison_prev_2020) ~ "ecis_prevalence_asr",
-  "prevalence_asr" %in% names(comparison_prev_2020) ~ "prevalence_asr",
-  TRUE ~ NA_character_
+  "ecis_prevalence_asr" %in%
+    names(comparison_prev_2020) ~
+    "ecis_prevalence_asr",
+  
+  "prevalence_asr" %in%
+    names(comparison_prev_2020) ~
+    "prevalence_asr",
+  
+  TRUE ~
+    NA_character_
 )
 
 if (is.na(ecis_asr_col)) {
-  stop("No ECIS prevalence ASR column found in comparison_prev_2020.", call. = FALSE)
+  stop(
+    "No ECIS prevalence ASR column found in the 2020 comparison dataset.",
+    call. = FALSE
+  )
 }
 
-concordance_x_name <- if ("prevalence_rate" %in% names(comparison_prev_2020) &&
-                          sum(!is.na(comparison_prev_2020$prevalence_rate)) > 0) {
-  "prevalence_rate"
-} else {
-  "yld_rate"
-}
-
-concordance_x_label <- if (concordance_x_name == "prevalence_rate") {
-  "GBD prevalence rate, age-standardised per 100,000"
-} else {
-  "GBD years lived with disability rate, age-standardised per 100,000"
-}
-
-prev_concordance <- comparison_prev_2020 %>%
+prevalence_cross_source <- comparison_prev_2020 %>%
   dplyr::mutate(
-    concordance_x = .data[[concordance_x_name]],
-    ecis_prevalence_asr_final = .data[[ecis_asr_col]]
+    gbd_value = prevalence_rate,
+    external_value = .data[[ecis_asr_col]]
   ) %>%
-  dplyr::filter(!is.na(concordance_x), !is.na(ecis_prevalence_asr_final)) %>%
-  dplyr::select(country, region, iso3, concordance_x, ecis_prevalence_asr_final) %>%
-  dplyr::distinct()
-
-prev_concordance_stats <- prev_concordance %>%
-  dplyr::summarise(
-    source_pair = "GBD 2020 and ECIS 2020 prevalence",
-    metric = "Prevalence",
-    n_countries = dplyr::n_distinct(iso3),
-    pearson_r = stats::cor(
-      concordance_x,
-      ecis_prevalence_asr_final,
-      use = "complete.obs",
-      method = "pearson"
-    ),
-    spearman_rho = stats::cor(
-      concordance_x,
-      ecis_prevalence_asr_final,
-      use = "complete.obs",
-      method = "spearman"
-    )
-  )
-
-incidence_concordance <- comparison_2022 %>%
-  dplyr::filter(!is.na(incidence_asr)) %>%
-  dplyr::select(country, region, iso3, incidence_rate, incidence_asr) %>%
-  dplyr::distinct()
-
-mortality_concordance <- comparison_2022 %>%
-  dplyr::filter(!is.na(mortality_asr)) %>%
-  dplyr::select(country, region, iso3, deaths_rate, mortality_asr) %>%
-  dplyr::distinct()
-
-source_concordance_stats <- dplyr::bind_rows(
-  tibble::tibble(
-    source_pair = "GBD 2022 and GLOBOCAN 2022",
-    metric = "Incidence",
-    n_countries = dplyr::n_distinct(incidence_concordance$iso3),
-    pearson_r = stats::cor(
-      incidence_concordance$incidence_rate,
-      incidence_concordance$incidence_asr,
-      use = "complete.obs"
-    ),
-    spearman_rho = stats::cor(
-      incidence_concordance$incidence_rate,
-      incidence_concordance$incidence_asr,
-      use = "complete.obs",
-      method = "spearman"
-    )
-  ),
-  tibble::tibble(
-    source_pair = "GBD 2022 and GLOBOCAN 2022",
-    metric = "Mortality",
-    n_countries = dplyr::n_distinct(mortality_concordance$iso3),
-    pearson_r = stats::cor(
-      mortality_concordance$deaths_rate,
-      mortality_concordance$mortality_asr,
-      use = "complete.obs"
-    ),
-    spearman_rho = stats::cor(
-      mortality_concordance$deaths_rate,
-      mortality_concordance$mortality_asr,
-      use = "complete.obs",
-      method = "spearman"
-    )
-  )
-)
-
-external_source_concordance_statistics <- dplyr::bind_rows(
-  source_concordance_stats,
-  prev_concordance_stats
-)
-
-### SII / RII and health expenditure
-
-if (sii_available) {
-  wb_rankings <- readr::read_csv(path_wb_rankings, show_col_types = FALSE) %>%
-    janitor::clean_names()
-  
-  if (!all(c("iso3", "year") %in% names(wb_rankings))) {
-    message("SII skipped: rankings file missing iso3/year.")
-    sii_available <- FALSE
-  }
-  
-  if (sii_available && !("frac_rank" %in% names(wb_rankings))) {
-    if ("health_exp_pc" %in% names(wb_rankings)) {
-      wb_rankings <- wb_rankings %>%
-        dplyr::group_by(year) %>%
-        dplyr::mutate(frac_rank = rank_fractional(health_exp_pc)) %>%
-        dplyr::ungroup()
-    } else {
-      message("SII skipped: no frac_rank or health_exp_pc.")
-      sii_available <- FALSE
-    }
-  }
-}
-
-if (sii_available) {
-  
-  wb_join_cols <- intersect(
-    c(
-      "iso3", "year",
-      "health_exp_pc", "frac_rank",
-      "health_exp_frac_rank",
-      "gdp_pc_ppp_constant", "gdp_frac_rank"
-    ),
-    names(wb_rankings)
-  )
-  
-  dfSII <- df_both_clean %>%
-    dplyr::select(-dplyr::any_of(c(
-      "health_exp_pc", "frac_rank",
-      "health_exp_frac_rank",
-      "gdp_pc_ppp_constant", "gdp_frac_rank"
-    ))) %>%
-    dplyr::left_join(
-      wb_rankings %>%
-        dplyr::select(dplyr::all_of(wb_join_cols)),
-      by = c("iso3", "year")
-    )
-  
-  sii_by_year <- dfSII %>%
-    dplyr::filter(!is.na(frac_rank), !is.na(yll_yld_ratio)) %>%
-    dplyr::group_by(year) %>%
-    dplyr::group_map(~ {
-      if (nrow(.x) < 3 || length(unique(.x$frac_rank)) < 2) {
-        return(tibble::tibble(
-          year = .y$year,
-          SII = NA_real_,
-          SII_lo = NA_real_,
-          SII_hi = NA_real_
-        ))
-      }
-      
-      fit <- stats::lm(yll_yld_ratio ~ frac_rank, data = .x)
-      ci <- stats::confint(fit)
-      
-      tibble::tibble(
-        year = .y$year,
-        SII = unname(stats::coef(fit)[["frac_rank"]]),
-        SII_lo = ci["frac_rank", 1],
-        SII_hi = ci["frac_rank", 2]
+  dplyr::filter(
+    !is.na(gbd_value),
+    !is.na(external_value)
+  ) %>%
+  dplyr::transmute(
+    country,
+    region,
+    iso3,
+    gbd_value,
+    external_value,
+    difference =
+      external_value -
+      gbd_value,
+    ratio =
+      dplyr::if_else(
+        gbd_value != 0,
+        external_value /
+          gbd_value,
+        NA_real_
       )
-    }) %>%
-    dplyr::bind_rows()
-  
-  sii_by_year <- sii_by_year %>%
-    dplyr::left_join(
-      dfSII %>%
-        dplyr::group_by(year) %>%
-        dplyr::summarise(
-          mean_ratio = mean(yll_yld_ratio, na.rm = TRUE),
-          .groups = "drop"
-        ),
-      by = "year"
-    ) %>%
-    dplyr::mutate(RII = SII / mean_ratio)
-  
-  ineq_full <- ineq_dispersion %>%
-    dplyr::left_join(
-      sii_by_year %>%
-        dplyr::select(year, SII, SII_lo, SII_hi, RII),
-      by = "year"
-    )
-  
-} else {
-  
-  dfSII <- tibble::tibble()
-  sii_by_year <- tibble::tibble(
-    year = integer(),
-    SII = numeric(),
-    SII_lo = numeric(),
-    SII_hi = numeric(),
-    mean_ratio = numeric(),
-    RII = numeric()
+  ) %>%
+  dplyr::distinct()
+
+incidence_cross_source <- comparison_2022 %>%
+  dplyr::filter(
+    !is.na(incidence_rate),
+    !is.na(incidence_asr)
+  ) %>%
+  dplyr::transmute(
+    country,
+    region,
+    iso3,
+    gbd_value = incidence_rate,
+    external_value = incidence_asr,
+    difference =
+      incidence_asr -
+      incidence_rate,
+    ratio =
+      dplyr::if_else(
+        incidence_rate != 0,
+        incidence_asr /
+          incidence_rate,
+        NA_real_
+      )
+  ) %>%
+  dplyr::distinct()
+
+mortality_cross_source <- comparison_2022 %>%
+  dplyr::filter(
+    !is.na(deaths_rate),
+    !is.na(mortality_asr)
+  ) %>%
+  dplyr::transmute(
+    country,
+    region,
+    iso3,
+    gbd_value = deaths_rate,
+    external_value = mortality_asr,
+    difference =
+      mortality_asr -
+      deaths_rate,
+    ratio =
+      dplyr::if_else(
+        deaths_rate != 0,
+        mortality_asr /
+          deaths_rate,
+        NA_real_
+      )
+  ) %>%
+  dplyr::distinct()
+
+summarise_cross_source <- function(
+    data,
+    source_pair,
+    metric
+) {
+  fit <- stats::lm(
+    external_value ~ gbd_value,
+    data = data
   )
-  ineq_full <- ineq_dispersion
+  
+  tibble::tibble(
+    source_pair = source_pair,
+    metric = metric,
+    n_countries =
+      dplyr::n_distinct(data$iso3),
+    
+    pearson_r =
+      stats::cor(
+        data$gbd_value,
+        data$external_value,
+        use = "complete.obs",
+        method = "pearson"
+      ),
+    
+    spearman_rho =
+      stats::cor(
+        data$gbd_value,
+        data$external_value,
+        use = "complete.obs",
+        method = "spearman"
+      ),
+    
+    mean_difference =
+      mean(
+        data$difference,
+        na.rm = TRUE
+      ),
+    
+    median_absolute_difference =
+      stats::median(
+        abs(data$difference),
+        na.rm = TRUE
+      ),
+    
+    median_ratio =
+      stats::median(
+        data$ratio,
+        na.rm = TRUE
+      ),
+    
+    regression_intercept =
+      unname(
+        stats::coef(fit)[["(Intercept)"]]
+      ),
+    
+    regression_slope =
+      unname(
+        stats::coef(fit)[["gbd_value"]]
+      )
+  )
 }
 
-table_s5_health_expenditure_inequality_metrics <- sii_by_year %>%
-  dplyr::select(year, SII, SII_lo, SII_hi, mean_ratio, RII)
+external_source_comparison_statistics <- dplyr::bind_rows(
+  summarise_cross_source(
+    incidence_cross_source,
+    "GBD 2022 and GLOBOCAN 2022",
+    "Incidence"
+  ),
+  summarise_cross_source(
+    mortality_cross_source,
+    "GBD 2022 and GLOBOCAN 2022",
+    "Mortality"
+  ),
+  summarise_cross_source(
+    prevalence_cross_source,
+    "GBD 2020 and ECIS 2020",
+    "Prevalence"
+  )
+)
 
-### Comparator cancer summaries and figures
+# ---
+# Comparator disease context
+# ---
 
 controls_europe <- controls_master %>%
   dplyr::filter(
     sex == "Both",
     age_group == "Age-standardized"
   ) %>%
-  dplyr::group_by(cause, year) %>%
+  dplyr::group_by(
+    cause,
+    year
+  ) %>%
   dplyr::summarise(
-    n_countries = dplyr::n_distinct(iso3),
-    yll_rate = mean(yll_rate, na.rm = TRUE),
-    yld_rate = mean(yld_rate, na.rm = TRUE),
-    yll_yld_ratio = mean(yll_yld_ratio, na.rm = TRUE),
-    yld_share_dalys = mean(yld_share_dalys, na.rm = TRUE),
+    n_countries =
+      dplyr::n_distinct(iso3),
+    
+    yll_rate =
+      mean(
+        yll_rate,
+        na.rm = TRUE
+      ),
+    
+    yld_rate =
+      mean(
+        yld_rate,
+        na.rm = TRUE
+      ),
+    
+    yll_yld_ratio =
+      mean(
+        yll_yld_ratio,
+        na.rm = TRUE
+      ),
+    
+    yld_share_dalys =
+      mean(
+        yld_share_dalys,
+        na.rm = TRUE
+      ),
+    
     .groups = "drop"
   )
 
-table_s2_comparator_cancer_summary_2000_2022 <- controls_europe %>%
-  dplyr::filter(year %in% c(2000, 2022)) %>%
+comparator_summary_2000_2022 <- controls_europe %>%
+  dplyr::filter(
+    year %in% endpoint_years
+  ) %>%
   tidyr::pivot_wider(
     names_from = year,
     values_from = c(
@@ -888,417 +2021,218 @@ table_s2_comparator_cancer_summary_2000_2022 <- controls_europe %>%
     names_glue = "{.value}_{year}"
   ) %>%
   dplyr::mutate(
-    yll_yld_ratio_absolute_change = yll_yld_ratio_2022 - yll_yld_ratio_2000,
-    yll_yld_ratio_percent_change =
-      100 * yll_yld_ratio_absolute_change / yll_yld_ratio_2000,
-    yld_share_dalys_absolute_change =
-      yld_share_dalys_2022 - yld_share_dalys_2000
+    yll_percent_change =
+      safe_percent_change(
+        yll_rate_2000,
+        yll_rate_2022
+      ),
+    
+    yld_percent_change =
+      safe_percent_change(
+        yld_rate_2000,
+        yld_rate_2022
+      ),
+    
+    ratio_percent_change =
+      safe_percent_change(
+        yll_yld_ratio_2000,
+        yll_yld_ratio_2022
+      ),
+    
+    yld_share_absolute_change =
+      yld_share_dalys_2022 -
+      yld_share_dalys_2000
   ) %>%
   dplyr::arrange(cause)
 
-controls_yll_yld_long <- controls_europe %>%
-  dplyr::select(cause, year, yll_rate, yld_rate) %>%
+# ---
+# Main Figure 1
+# Fatal and non-fatal burden trajectories
+# ---
+
+fig1_components <- europe_equal_country %>%
+  dplyr::select(
+    year,
+    yll_rate,
+    yld_rate
+  ) %>%
   tidyr::pivot_longer(
-    cols = c(yll_rate, yld_rate),
-    names_to = "component",
-    values_to = "rate"
-  ) %>%
-  dplyr::mutate(
-    component = dplyr::recode(
-      component,
-      yll_rate = "Years of life lost",
-      yld_rate = "Years lived with disability"
-    )
-  )
-
-p_s1_comparator_yll_yld <- ggplot2::ggplot(
-  controls_yll_yld_long,
-  ggplot2::aes(
-    x = year,
-    y = rate,
-    linetype = component
-  )
-) +
-  ggplot2::geom_line(linewidth = 0.9, na.rm = TRUE) +
-  ggplot2::scale_y_log10() +
-  ggplot2::facet_wrap(~ cause, scales = "free_y", ncol = 1) +
-  ggplot2::labs(
-    x = "Year",
-    y = "Rate, log scale",
-    linetype = NULL
-  ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(
-    legend.position = "top",
-    strip.text = ggplot2::element_text(face = "bold")
-  )
-
-p_s2_comparator_yld_share <- ggplot2::ggplot(
-  controls_europe,
-  ggplot2::aes(
-    x = year,
-    y = yld_share_dalys,
-    linetype = cause
-  )
-) +
-  ggplot2::geom_line(linewidth = 0.9, na.rm = TRUE) +
-  ggplot2::scale_y_continuous(
-    labels = scales::percent_format(accuracy = 1)
-  ) +
-  ggplot2::labs(
-    x = "Year",
-    y = "YLD share of DALYs",
-    linetype = NULL
-  ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(legend.position = "top")
-
-### Main Figure 1
-
-fig1_index <- europe_overall %>%
-  dplyr::arrange(year) %>%
-  dplyr::mutate(
-    yll_index = 100 * yll_rate / yll_rate[year == 2000],
-    yld_index = 100 * yld_rate / yld_rate[year == 2000]
-  ) %>%
-  dplyr::select(year, yll_index, yld_index) %>%
-  tidyr::pivot_longer(
-    cols = c(yll_index, yld_index),
-    names_to = "component",
-    values_to = "index"
-  ) %>%
-  dplyr::mutate(
-    component = dplyr::recode(
-      component,
-      yll_index = "Years of life lost",
-      yld_index = "Years lived with disability"
-    )
-  )
-
-fig1_index_endpoints <- fig1_index %>%
-  dplyr::filter(year %in% c(2000, 2022)) %>%
-  dplyr::mutate(
-    label = round(index, 0),
-    hjust = dplyr::case_when(
-      year == 2000 ~ 1.15,
-      year == 2022 ~ -0.15,
-      TRUE ~ 0.5
-    )
-  )
-
-p1a <- ggplot2::ggplot(
-  fig1_index,
-  ggplot2::aes(x = year, y = index, linetype = component)
-) +
-  ggplot2::geom_hline(
-    yintercept = 100,
-    linetype = "dashed",
-    colour = "grey70",
-    linewidth = 0.4
-  ) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::geom_point(data = fig1_index_endpoints, size = 2) +
-  ggplot2::geom_text(
-    data = fig1_index_endpoints,
-    ggplot2::aes(label = label, hjust = hjust),
-    vjust = -0.8,
-    size = 3,
-    show.legend = FALSE
-  ) +
-  ggplot2::labs(
-    x = "Year",
-    y = "Indexed rate, 2000 = 100",
-    linetype = NULL
-  ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(legend.position = "top")
-
-fig1_ratio_endpoints <- europe_overall %>%
-  dplyr::filter(year %in% c(2000, 2022)) %>%
-  dplyr::mutate(
-    label = round(yll_yld_ratio_mean_country, 1),
-    hjust = dplyr::case_when(
-      year == 2000 ~ 1.15,
-      year == 2022 ~ -0.15,
-      TRUE ~ 0.5
-    )
-  )
-
-p1b <- ggplot2::ggplot(
-  europe_overall,
-  ggplot2::aes(x = year, y = yll_yld_ratio_mean_country)
-) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::geom_point(data = fig1_ratio_endpoints, size = 2) +
-  ggplot2::geom_text(
-    data = fig1_ratio_endpoints,
-    ggplot2::aes(label = label, hjust = hjust),
-    vjust = -0.8,
-    size = 3,
-    show.legend = FALSE
-  ) +
-  ggplot2::scale_x_continuous(
-    breaks = c(2000, 2005, 2010, 2015, 2020),
-    limits = c(1998.8, 2023.2),
-    expand = c(0, 0)
-  ) +
-  ggplot2::scale_y_continuous(
-    limits = c(0, 40),
-    breaks = seq(0, 40, by = 10),
-    expand = c(0, 0)
-  ) +
-  ggplot2::labs(
-    x = "Year",
-    y = "YLL:YLD ratio"
-  ) +
-  theme_mm(base_size = 10)
-
-fig1_main <- p1a / p1b +
-  patchwork::plot_layout(heights = c(1, 1)) +
-  patchwork::plot_annotation(tag_levels = "a") &
-  ggplot2::theme(plot.tag = ggplot2::element_text(face = "bold"))
-
-### Main Figure 2
-
-p2a <- ggplot2::ggplot(
-  regional_trends,
-  ggplot2::aes(
-    x = year,
-    y = yll_yld_ratio,
-    colour = region
-  )
-) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::labs(
-    x = "Year",
-    y = "YLL:YLD ratio"
-  ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(legend.position = "top")
-
-country_levels <- country_change %>%
-  dplyr::mutate(
-    country = forcats::fct_reorder(country, yll_yld_ratio_2022)
-  ) %>%
-  dplyr::pull(country)
-
-p2b <- country_change %>%
-  dplyr::mutate(country = factor(country, levels = country_levels)) %>%
-  ggplot2::ggplot() +
-  ggplot2::geom_segment(
-    ggplot2::aes(
-      x = yll_yld_ratio_2000,
-      xend = yll_yld_ratio_2022,
-      y = country,
-      yend = country
+    cols = c(
+      yll_rate,
+      yld_rate
     ),
-    colour = "grey70",
-    linewidth = 0.75
-  ) +
-  ggplot2::geom_point(
-    ggplot2::aes(x = yll_yld_ratio_2000, y = country),
-    colour = "grey40",
-    size = 1.8
-  ) +
-  ggplot2::geom_point(
-    ggplot2::aes(x = yll_yld_ratio_2022, y = country, colour = region),
-    size = 2.3
-  ) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::labs(
-    x = "YLL:YLD ratio",
-    y = NULL
-  ) +
-  theme_mm(base_size = 8.5) +
-  ggplot2::theme(
-    legend.position = "none",
-    panel.grid.minor = ggplot2::element_blank()
-  )
-
-fig2_main <- p2a / p2b +
-  patchwork::plot_layout(heights = c(1, 2.4)) +
-  patchwork::plot_annotation(tag_levels = "a") &
-  ggplot2::theme(plot.tag = ggplot2::element_text(face = "bold"))
-
-### Main Figure 3
-
-if (sii_available && nrow(dfSII) > 0 && "health_exp_pc" %in% names(dfSII)) {
-  
-  health_exp_scatter_data <- dfSII %>%
-    dplyr::filter(
-      year == 2022,
-      !is.na(health_exp_pc),
-      !is.na(yll_yld_ratio)
-    ) %>%
-    dplyr::distinct(
-      iso3,
-      country,
-      region,
-      health_exp_pc,
-      yll_yld_ratio
-    )
-  
-  fig3_main <- ggplot2::ggplot(
-    health_exp_scatter_data,
-    ggplot2::aes(
-      x = health_exp_pc,
-      y = yll_yld_ratio,
-      colour = region,
-      label = country
-    )
-  ) +
-    ggplot2::geom_smooth(
-      mapping = ggplot2::aes(
-        x = health_exp_pc,
-        y = yll_yld_ratio
-      ),
-      inherit.aes = FALSE,
-      method = "lm",
-      se = TRUE,
-      colour = "grey30",
-      fill = "grey75",
-      alpha = 0.25
-    ) +
-    ggplot2::geom_point(size = 2.4) +
-    ggrepel::geom_text_repel(
-      size = 2.5,
-      max.overlaps = 18,
-      show.legend = FALSE
-    ) +
-    ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-    ggplot2::scale_x_continuous(labels = scales::label_number(big.mark = ",")) +
-    ggplot2::labs(
-      x = "Current health expenditure per capita",
-      y = "YLL:YLD ratio in 2022"
-    ) +
-    theme_mm(base_size = 10) +
-    ggplot2::theme(legend.position = "top")
-  
-  health_exp_correlation_2022 <- health_exp_scatter_data %>%
-    dplyr::summarise(
-      n_countries = dplyr::n_distinct(iso3),
-      pearson_r = stats::cor(
-        health_exp_pc,
-        yll_yld_ratio,
-        use = "complete.obs",
-        method = "pearson"
-      ),
-      spearman_rho = stats::cor(
-        health_exp_pc,
-        yll_yld_ratio,
-        use = "complete.obs",
-        method = "spearman"
-      )
-    )
-  
-  health_exp_lm_2022 <- health_exp_scatter_data %>%
-    dplyr::mutate(health_exp_pc_1000 = health_exp_pc / 1000)
-  
-  fit_health_exp_2022 <- stats::lm(
-    yll_yld_ratio ~ health_exp_pc_1000,
-    data = health_exp_lm_2022
-  )
-  
-  health_exp_lm_2022_summary <- broom::tidy(
-    fit_health_exp_2022,
-    conf.int = TRUE
-  )
-  
-} else {
-  
-  message("Main Figure 3 skipped: health expenditure data unavailable.")
-  
-  fig3_main <- ggplot2::ggplot() +
-    ggplot2::annotate(
-      "text",
-      x = 0,
-      y = 0,
-      label = "Health expenditure data unavailable",
-      size = 5
-    ) +
-    ggplot2::theme_void()
-}
-
-### Supplementary figures S3-S13
-
-p_s3_burden_shares <- ggplot2::ggplot(
-  burden_share_trends,
-  ggplot2::aes(
-    x = year,
-    y = share,
-    colour = region
-  )
-) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::facet_wrap(~ component, scales = "free_y", ncol = 1) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
-  ggplot2::labs(
-    x = "Year",
-    y = NULL
-  ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(legend.position = "top")
-
-p_s4_ratio_normalised <- ggplot2::ggplot(
-  regional_ratio_normalised,
-  ggplot2::aes(
-    x = year,
-    y = yll_yld_ratio_normalised,
-    colour = region
-  )
-) +
-  ggplot2::geom_hline(
-    yintercept = 1,
-    linetype = "dashed",
-    colour = "grey70"
-  ) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::labs(
-    x = "Year",
-    y = "Normalised YLL:YLD ratio, 2000 = 1"
-  ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(legend.position = "top")
-
-p_s5_regional_components <- regional_component_decomposition_2022 %>%
-  dplyr::select(region, yll_rate, yld_rate) %>%
-  tidyr::pivot_longer(
-    cols = c(yll_rate, yld_rate),
     names_to = "component",
     values_to = "rate"
   ) %>%
   dplyr::mutate(
     component = dplyr::recode(
       component,
-      yll_rate = "Years of life lost",
-      yld_rate = "Years lived with disability"
+      yll_rate =
+        "Years of life lost",
+      yld_rate =
+        "Years lived with disability"
     )
+  )
+
+p1a <- fig1_components %>%
+  dplyr::filter(
+    component ==
+      "Years of life lost"
   ) %>%
   ggplot2::ggplot(
     ggplot2::aes(
-      x = region,
-      y = rate,
-      fill = component
+      x = year,
+      y = rate
     )
   ) +
-  ggplot2::geom_col(position = "dodge") +
-  ggplot2::coord_flip() +
-  ggplot2::labs(
-    x = NULL,
-    y = "Age-standardised rate per 100,000",
-    fill = NULL
+  ggplot2::geom_line(
+    linewidth = 0.9
   ) +
-  theme_mm(base_size = 10)
+  ggplot2::labs(
+    x = "Year",
+    y = "Age-standardised YLL rate per 100,000"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
 
-p_s6_transition_quadrant <- ggplot2::ggplot(
-  country_transition_quadrant,
+p1b <- fig1_components %>%
+  dplyr::filter(
+    component ==
+      "Years lived with disability"
+  ) %>%
+  ggplot2::ggplot(
+    ggplot2::aes(
+      x = year,
+      y = rate
+    )
+  ) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "Age-standardised YLD rate per 100,000"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+p1c <- ggplot2::ggplot(
+  europe_equal_country,
+  ggplot2::aes(
+    x = year,
+    y = mean_country_yld_share
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::scale_y_continuous(
+    labels =
+      scales::percent_format(
+        accuracy = 0.1
+      )
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "Mean country-level YLD share of DALYs"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+fig1_main <- p1a / p1b / p1c +
+  patchwork::plot_layout(
+    heights = c(1, 1, 1)
+  ) +
+  patchwork::plot_annotation(
+    tag_levels = "a"
+  ) &
+  ggplot2::theme(
+    plot.tag =
+      ggplot2::element_text(
+        face = "bold"
+      )
+  )
+
+# ---
+# Main Figure 2
+# Regional component trajectories
+# ---
+
+regional_components_long <- regional_trends %>%
+  dplyr::select(
+    region,
+    year,
+    yll_rate,
+    yld_rate
+  ) %>%
+  tidyr::pivot_longer(
+    cols = c(
+      yll_rate,
+      yld_rate
+    ),
+    names_to = "component",
+    values_to = "rate"
+  ) %>%
+  dplyr::mutate(
+    component = dplyr::recode(
+      component,
+      yll_rate =
+        "Years of life lost",
+      yld_rate =
+        "Years lived with disability"
+    )
+  )
+
+fig2_main <- ggplot2::ggplot(
+  regional_components_long,
+  ggplot2::aes(
+    x = year,
+    y = rate,
+    colour = region
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::facet_wrap(
+    ~ component,
+    scales = "free_y",
+    ncol = 1
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "Age-standardised rate per 100,000"
+  ) +
+  theme_mm(
+    base_size = 10
+  ) +
+  ggplot2::theme(
+    legend.position = "top",
+    strip.text =
+      ggplot2::element_text(
+        face = "bold"
+      )
+  )
+
+# ---
+# Main Figure 3
+# Joint country-level change in YLL and YLD
+# ---
+
+fig3_main <- ggplot2::ggplot(
+  country_change,
   ggplot2::aes(
     x = yll_percent_change,
     y = yld_percent_change,
     colour = region,
+    size = population_wb_2022,
     label = country
   )
 ) +
@@ -1314,477 +2248,1000 @@ p_s6_transition_quadrant <- ggplot2::ggplot(
     colour = "grey60",
     linewidth = 0.4
   ) +
-  ggplot2::geom_point(size = 2.4) +
+  ggplot2::geom_point(
+    alpha = 0.85
+  ) +
+  ggrepel::geom_text_repel(
+    size = 2.5,
+    max.overlaps = 20,
+    show.legend = FALSE
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::scale_size_continuous(
+    labels =
+      scales::label_number(
+        scale = 1e-6,
+        suffix = " million"
+      ),
+    name = "Population in 2022"
+  ) +
+  ggplot2::labs(
+    x = "Change in age-standardised YLL rate, 2000-2022 (%)",
+    y = "Change in age-standardised YLD rate, 2000-2022 (%)"
+  ) +
+  theme_mm(
+    base_size = 10
+  ) +
+  ggplot2::theme(
+    legend.position = "top"
+  )
+
+
+# ---
+# Main Figure 4
+# Health expenditure and burden composition
+# ---
+
+fig4_main <- ggplot2::ggplot(
+  health_exp_2022,
+  ggplot2::aes(
+    x = health_exp_pc_ppp,
+    y = yll_yld_ratio,
+    colour = region,
+    label = country
+  )
+) +
+  ggplot2::geom_smooth(
+    mapping = ggplot2::aes(
+      x = health_exp_pc_ppp,
+      y = yll_yld_ratio
+    ),
+    inherit.aes = FALSE,
+    method = "lm",
+    formula = y ~ log(x),
+    se = TRUE,
+    colour = "grey30",
+    fill = "grey75",
+    alpha = 0.25
+  ) +
+  ggplot2::geom_point(
+    size = 2.4
+  ) +
   ggrepel::geom_text_repel(
     size = 2.5,
     max.overlaps = 18,
     show.legend = FALSE
   ) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::labs(
-    x = "Change in YLL rate, 2000-2022 (%)",
-    y = "Change in YLD rate, 2000-2022 (%)"
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
   ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(legend.position = "top")
-
-if (sii_available && nrow(dfSII) > 0 && "gdp_pc_ppp_constant" %in% names(dfSII)) {
-  
-  gdp_scatter_data <- dfSII %>%
-    dplyr::filter(
-      year == 2022,
-      !is.na(gdp_pc_ppp_constant),
-      !is.na(yll_yld_ratio)
-    ) %>%
-    dplyr::distinct(
-      iso3,
-      country,
-      region,
-      gdp_pc_ppp_constant,
-      yll_yld_ratio
-    )
-  
-  p_s7_gdp_scatter <- ggplot2::ggplot(
-    gdp_scatter_data,
-    ggplot2::aes(
-      x = gdp_pc_ppp_constant,
-      y = yll_yld_ratio,
-      colour = region,
-      label = country
-    )
-  ) +
-    ggplot2::geom_smooth(
-      mapping = ggplot2::aes(
-        x = gdp_pc_ppp_constant,
-        y = yll_yld_ratio
-      ),
-      inherit.aes = FALSE,
-      method = "lm",
-      se = TRUE,
-      colour = "grey30",
-      fill = "grey75",
-      alpha = 0.25
-    ) +
-    ggplot2::geom_point(size = 2.4) +
-    ggrepel::geom_text_repel(
-      size = 2.5,
-      max.overlaps = 18,
-      show.legend = FALSE
-    ) +
-    ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-    ggplot2::scale_x_continuous(labels = scales::label_number(big.mark = ",")) +
-    ggplot2::labs(
-      x = "GDP per capita, PPP",
-      y = "YLL:YLD ratio in 2022"
-    ) +
-    theme_mm(base_size = 10) +
-    ggplot2::theme(legend.position = "top")
-  
-  gdp_correlation_2022 <- gdp_scatter_data %>%
-    dplyr::summarise(
-      n_countries = dplyr::n_distinct(iso3),
-      pearson_r = stats::cor(
-        gdp_pc_ppp_constant,
-        yll_yld_ratio,
-        use = "complete.obs",
-        method = "pearson"
-      ),
-      spearman_rho = stats::cor(
-        gdp_pc_ppp_constant,
-        yll_yld_ratio,
-        use = "complete.obs",
-        method = "spearman"
+  ggplot2::scale_x_log10(
+    labels =
+      scales::label_number(
+        big.mark = ","
       )
-    )
-  
-} else {
-  message("GDP sensitivity figure skipped: GDP data unavailable.")
-}
-
-ineq_dispersion_long <- ineq_dispersion %>%
-  tidyr::pivot_longer(
-    cols = c(sd_ratio, iqr_ratio),
-    names_to = "metric",
-    values_to = "value"
-  ) %>%
-  dplyr::mutate(
-    metric = dplyr::recode(
-      metric,
-      sd_ratio = "SD",
-      iqr_ratio = "IQR"
-    )
+  ) +
+  ggplot2::labs(
+    x = "Current health expenditure per capita, PPP",
+    y = "YLL:YLD ratio in 2022"
+  ) +
+  theme_mm(
+    base_size = 10
+  ) +
+  ggplot2::theme(
+    legend.position = "top"
   )
 
-p_s8_inequality_metrics <- ggplot2::ggplot(
-  ineq_dispersion_long,
-  ggplot2::aes(x = year, y = value, linetype = metric)
-) +
-  ggplot2::geom_line(linewidth = 0.9, na.rm = TRUE) +
-  ggplot2::labs(
-    x = "Year",
-    y = "YLL:YLD ratio dispersion",
-    linetype = NULL
-  ) +
-  theme_mm(base_size = 10)
+# ---
+# Supplementary figures
+# ---
 
-if (sii_available && nrow(sii_by_year) > 0) {
-  
-  p_s9_sii <- ggplot2::ggplot(
-    sii_by_year,
-    ggplot2::aes(x = year, y = SII)
-  ) +
-    ggplot2::geom_ribbon(
-      ggplot2::aes(ymin = SII_lo, ymax = SII_hi),
-      alpha = 0.2
-    ) +
-    ggplot2::geom_line(linewidth = 0.9) +
-    ggplot2::geom_hline(
-      yintercept = 0,
-      linetype = "dashed",
-      colour = "grey50"
-    ) +
-    ggplot2::labs(
-      x = "Year",
-      y = "Slope index of inequality"
-    ) +
-    theme_mm(base_size = 10)
-}
-
-p_s10_sex_region <- ggplot2::ggplot(
-  sex_region_trends,
+p_s1_estimand_yll <- ggplot2::ggplot(
+  estimand_sensitivity,
   ggplot2::aes(
     x = year,
-    y = yll_yld_ratio,
-    colour = region
+    y = yll_rate,
+    linetype = estimand
   )
 ) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::facet_wrap(~ sex, ncol = 2) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
   ggplot2::labs(
     x = "Year",
-    y = "YLL:YLD ratio"
+    y = "Age-standardised YLL rate per 100,000",
+    linetype = NULL
   ) +
-  theme_mm(base_size = 10) +
-  ggplot2::theme(
-    legend.position = "top",
-    strip.text = ggplot2::element_text(face = "bold")
+  theme_mm(
+    base_size = 10
   )
 
-p_s11_leave_one_out <- ggplot2::ggplot(
-  leave_one_country_out,
+p_s2_estimand_yld <- ggplot2::ggplot(
+  estimand_sensitivity,
   ggplot2::aes(
-    x = percent_change,
-    y = forcats::fct_reorder(dropped_country, percent_change)
+    x = year,
+    y = yld_rate,
+    linetype = estimand
   )
 ) +
-  ggplot2::geom_vline(
-    xintercept = overall_ratio_change$percent_change,
-    linetype = "dashed",
-    colour = "grey50"
+  ggplot2::geom_line(
+    linewidth = 0.9
   ) +
-  ggplot2::geom_point(size = 2) +
   ggplot2::labs(
-    x = "Relative change after excluding one country (%)",
-    y = "Excluded country"
+    x = "Year",
+    y = "Age-standardised YLD rate per 100,000",
+    linetype = NULL
   ) +
-  theme_mm(base_size = 9)
+  theme_mm(
+    base_size = 10
+  )
 
-p_s12_estimand_sensitivity <- ggplot2::ggplot(
-  europe_ratio_estimand_sensitivity,
+p_s3_estimand_share <- ggplot2::ggplot(
+  estimand_sensitivity,
+  ggplot2::aes(
+    x = year,
+    y = yld_share_dalys,
+    linetype = estimand
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::scale_y_continuous(
+    labels =
+      scales::percent_format(
+        accuracy = 0.1
+      )
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "YLD share of DALYs",
+    linetype = NULL
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+p_s4_estimand_ratio <- ggplot2::ggplot(
+  estimand_sensitivity,
   ggplot2::aes(
     x = year,
     y = yll_yld_ratio,
     linetype = estimand
   )
 ) +
-  ggplot2::geom_line(linewidth = 0.9) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
   ggplot2::labs(
     x = "Year",
     y = "YLL:YLD ratio",
     linetype = NULL
   ) +
-  theme_mm(base_size = 10)
+  theme_mm(
+    base_size = 10
+  )
 
-if (nrow(europe_ratio_simulated_ui) > 0) {
-  
-  p_s13_ratio_uncertainty <- ggplot2::ggplot(
-    europe_ratio_simulated_ui,
-    ggplot2::aes(x = year, y = ratio_mean)
+p_s5_country_ratio <- country_change %>%
+  dplyr::mutate(
+    country =
+      forcats::fct_reorder(
+        country,
+        yll_yld_ratio_2022
+      )
+  ) %>%
+  ggplot2::ggplot() +
+  ggplot2::geom_segment(
+    ggplot2::aes(
+      x = yll_yld_ratio_2000,
+      xend = yll_yld_ratio_2022,
+      y = country,
+      yend = country
+    ),
+    colour = "grey70",
+    linewidth = 0.7
   ) +
-    ggplot2::geom_ribbon(
-      ggplot2::aes(ymin = ratio_lower, ymax = ratio_upper),
-      alpha = 0.2
-    ) +
-    ggplot2::geom_line(linewidth = 0.9) +
-    ggplot2::labs(
-      x = "Year",
-      y = "YLL:YLD ratio"
-    ) +
-    theme_mm(base_size = 10)
-}
+  ggplot2::geom_point(
+    ggplot2::aes(
+      x = yll_yld_ratio_2000,
+      y = country
+    ),
+    colour = "grey40",
+    size = 1.8
+  ) +
+  ggplot2::geom_point(
+    ggplot2::aes(
+      x = yll_yld_ratio_2022,
+      y = country,
+      colour = region
+    ),
+    size = 2.2
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::labs(
+    x = "YLL:YLD ratio",
+    y = NULL
+  ) +
+  theme_mm(
+    base_size = 8.5
+  ) +
+  ggplot2::theme(
+    legend.position = "top"
+  )
 
-### Supplementary figures S14-S17
+dispersion_long <- inequality_dispersion %>%
+  tidyr::pivot_longer(
+    cols = -year,
+    names_to = c("component", "metric"),
+    names_pattern = "(.*)_(sd|iqr)",
+    values_to = "value"
+  ) %>%
+  dplyr::mutate(
+    component = dplyr::recode(
+      component,
+      yll = "YLL rate",
+      yld = "YLD rate",
+      ratio = "YLL:YLD ratio"
+    ),
+    metric = dplyr::recode(
+      metric,
+      sd = "SD",
+      iqr = "IQR"
+    )
+  )
+
+p_s6_dispersion <- ggplot2::ggplot(
+  dispersion_long,
+  ggplot2::aes(
+    x = year,
+    y = value,
+    linetype = metric
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::facet_wrap(
+    ~ component,
+    scales = "free_y",
+    ncol = 1
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = NULL,
+    linetype = NULL
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+p_s7_sex_yll <- ggplot2::ggplot(
+  sex_summary,
+  ggplot2::aes(
+    x = year,
+    y = yll_rate,
+    linetype = sex
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "Age-standardised YLL rate per 100,000",
+    linetype = NULL
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+p_s8_sex_yld <- ggplot2::ggplot(
+  sex_summary,
+  ggplot2::aes(
+    x = year,
+    y = yld_rate,
+    linetype = sex
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "Age-standardised YLD rate per 100,000",
+    linetype = NULL
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+p_s9_leave_one_out <- leave_one_country_out %>%
+  tidyr::pivot_longer(
+    cols = c(
+      yll_percent_change,
+      yld_percent_change,
+      ratio_percent_change
+    ),
+    names_to = "measure",
+    values_to = "percent_change"
+  ) %>%
+  dplyr::mutate(
+    measure = dplyr::recode(
+      measure,
+      yll_percent_change =
+        "YLL rate",
+      yld_percent_change =
+        "YLD rate",
+      ratio_percent_change =
+        "YLL:YLD ratio"
+    )
+  ) %>%
+  ggplot2::ggplot(
+    ggplot2::aes(
+      x = percent_change,
+      y = forcats::fct_reorder(
+        dropped_country,
+        percent_change
+      )
+    )
+  ) +
+  ggplot2::geom_point(
+    size = 1.8
+  ) +
+  ggplot2::facet_wrap(
+    ~ measure,
+    scales = "free_x",
+    ncol = 1
+  ) +
+  ggplot2::labs(
+    x = "Relative change after excluding one country (%)",
+    y = "Excluded country"
+  ) +
+  theme_mm(
+    base_size = 8.5
+  )
+
+p_s10_health_influence <- ggplot2::ggplot(
+  health_exp_influence,
+  ggplot2::aes(
+    x = leverage,
+    y = cooks_distance,
+    label = country,
+    colour = region
+  )
+) +
+  ggplot2::geom_point(
+    size = 2.4
+  ) +
+  ggrepel::geom_text_repel(
+    size = 2.5,
+    max.overlaps = 20,
+    show.legend = FALSE
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::labs(
+    x = "Leverage",
+    y = "Cook's distance"
+  ) +
+  theme_mm(
+    base_size = 10
+  ) +
+  ggplot2::theme(
+    legend.position = "top"
+  )
+
+p_s11_health_leave_one_out <- ggplot2::ggplot(
+  health_exp_leave_one_out,
+  ggplot2::aes(
+    x = estimate,
+    y = forcats::fct_reorder(
+      dropped_country,
+      estimate
+    )
+  )
+) +
+  ggplot2::geom_errorbarh(
+    ggplot2::aes(
+      xmin = conf_low,
+      xmax = conf_high
+    ),
+    height = 0.15
+  ) +
+  ggplot2::geom_point(
+    size = 1.8
+  ) +
+  ggplot2::geom_vline(
+    xintercept = 0,
+    linetype = "dashed",
+    colour = "grey60"
+  ) +
+  ggplot2::labs(
+    x = "Coefficient for log PPP health expenditure",
+    y = "Excluded country"
+  ) +
+  theme_mm(
+    base_size = 8.5
+  )
+
+p_s12_model_residuals <- ggplot2::ggplot(
+  model_diagnostic_data,
+  ggplot2::aes(
+    x = fitted,
+    y = residual
+  )
+) +
+  ggplot2::geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    colour = "grey60"
+  ) +
+  ggplot2::geom_point(
+    alpha = 0.45,
+    size = 1
+  ) +
+  ggplot2::facet_wrap(
+    ~ model,
+    scales = "free_x",
+    ncol = 1
+  ) +
+  ggplot2::labs(
+    x = "Fitted value",
+    y = "Normalised residual"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+p_s13_model_qq <- ggplot2::ggplot(
+  model_diagnostic_data,
+  ggplot2::aes(
+    sample = residual
+  )
+) +
+  ggplot2::stat_qq(
+    alpha = 0.45,
+    size = 1
+  ) +
+  ggplot2::stat_qq_line() +
+  ggplot2::facet_wrap(
+    ~ model,
+    scales = "free",
+    ncol = 1
+  ) +
+  ggplot2::labs(
+    x = "Theoretical quantiles",
+    y = "Observed quantiles"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
 
 p_s14_incidence <- ggplot2::ggplot(
-  incidence_concordance,
+  incidence_cross_source,
   ggplot2::aes(
-    x = incidence_rate,
-    y = incidence_asr,
+    x = gbd_value,
+    y = external_value,
     label = country,
     colour = region
   )
 ) +
   ggplot2::geom_smooth(
-    mapping = ggplot2::aes(
-      x = incidence_rate,
-      y = incidence_asr
-    ),
-    inherit.aes = FALSE,
     method = "lm",
     se = FALSE,
     colour = "grey30"
   ) +
-  ggplot2::geom_point(size = 2.5) +
+  ggplot2::geom_point(
+    size = 2.4
+  ) +
   ggrepel::geom_text_repel(
-    size = 3,
+    size = 2.5,
     max.overlaps = 15,
     show.legend = FALSE
   ) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
   ggplot2::labs(
     x = "GBD incidence rate, age-standardised per 100,000",
     y = "GLOBOCAN incidence ASR per 100,000"
   ) +
-  theme_mm(base_size = 10)
+  theme_mm(
+    base_size = 10
+  )
 
 p_s15_mortality <- ggplot2::ggplot(
-  mortality_concordance,
+  mortality_cross_source,
   ggplot2::aes(
-    x = deaths_rate,
-    y = mortality_asr,
+    x = gbd_value,
+    y = external_value,
     label = country,
     colour = region
   )
 ) +
   ggplot2::geom_smooth(
-    mapping = ggplot2::aes(
-      x = deaths_rate,
-      y = mortality_asr
-    ),
-    inherit.aes = FALSE,
     method = "lm",
     se = FALSE,
     colour = "grey30"
   ) +
-  ggplot2::geom_point(size = 2.5) +
+  ggplot2::geom_point(
+    size = 2.4
+  ) +
   ggrepel::geom_text_repel(
-    size = 3,
+    size = 2.5,
     max.overlaps = 15,
     show.legend = FALSE
   ) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
   ggplot2::labs(
     x = "GBD mortality rate, age-standardised per 100,000",
     y = "GLOBOCAN mortality ASR per 100,000"
   ) +
-  theme_mm(base_size = 10)
+  theme_mm(
+    base_size = 10
+  )
 
-p_s16_ecis <- ggplot2::ggplot(
-  prev_concordance,
+p_s16_prevalence <- ggplot2::ggplot(
+  prevalence_cross_source,
   ggplot2::aes(
-    x = concordance_x,
-    y = ecis_prevalence_asr_final,
+    x = gbd_value,
+    y = external_value,
     label = country,
     colour = region
   )
 ) +
   ggplot2::geom_smooth(
-    mapping = ggplot2::aes(
-      x = concordance_x,
-      y = ecis_prevalence_asr_final
-    ),
-    inherit.aes = FALSE,
     method = "lm",
     se = TRUE,
     colour = "grey30",
-    fill = "grey70",
+    fill = "grey75",
     alpha = 0.25
   ) +
-  ggplot2::geom_point(size = 2.5) +
+  ggplot2::geom_point(
+    size = 2.4
+  ) +
   ggrepel::geom_text_repel(
-    size = 3,
+    size = 2.5,
     max.overlaps = 20,
     show.legend = FALSE
   ) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
-  ggplot2::labs(
-    x = concordance_x_label,
-    y = "ECIS prevalence, age-standardised per 100,000"
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
   ) +
-  theme_mm(base_size = 10)
+  ggplot2::labs(
+    x = "GBD prevalence rate, age-standardised per 100,000",
+    y = "ECIS prevalence ASR per 100,000"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
 
-if (file.exists(path_ecis_historical)) {
-  
-  ecis_historical <- readr::read_csv(path_ecis_historical, show_col_types = FALSE) %>%
-    janitor::clean_names()
-  
-  p_s17_ecis_historical <- ecis_historical %>%
-    dplyr::filter(year >= 1990) %>%
-    dplyr::mutate(
-      indicator = factor(indicator, levels = c("Incidence", "Mortality"))
-    ) %>%
-    ggplot2::ggplot(
-      ggplot2::aes(
-        x = year,
-        y = unadjusted_rate_per_100000,
-        linetype = indicator
-      )
-    ) +
-    ggplot2::geom_line(linewidth = 0.6, na.rm = TRUE) +
-    ggplot2::scale_linetype_manual(
-      values = c("Incidence" = "solid", "Mortality" = "dotted")
-    ) +
-    ggplot2::scale_y_continuous(
-      breaks = seq(0, 14, by = 3),
-      expand = c(0, 0)
-    ) +
-    ggplot2::coord_cartesian(ylim = c(0, 14)) +
-    ggplot2::facet_wrap(~ country, scales = "fixed", ncol = 2) +
-    ggplot2::labs(
-      x = "Year",
-      y = "Crude rate per 100,000",
-      linetype = NULL
-    ) +
-    theme_mm(base_size = 10) +
-    ggplot2::theme(
-      legend.position = "top",
-      strip.text = ggplot2::element_text(face = "bold"),
-      panel.grid.minor = ggplot2::element_blank()
+controls_long <- controls_europe %>%
+  dplyr::select(
+    cause,
+    year,
+    yll_rate,
+    yld_rate
+  ) %>%
+  tidyr::pivot_longer(
+    cols = c(
+      yll_rate,
+      yld_rate
+    ),
+    names_to = "component",
+    values_to = "rate"
+  ) %>%
+  dplyr::mutate(
+    component = dplyr::recode(
+      component,
+      yll_rate =
+        "Years of life lost",
+      yld_rate =
+        "Years lived with disability"
     )
-}
+  )
 
-p_s18_therapy <- ggplot2::ggplot(
-  regional_trends,
+p_s17_comparator_components <- ggplot2::ggplot(
+  controls_long,
   ggplot2::aes(
     x = year,
-    y = yll_yld_ratio,
-    colour = region
+    y = rate,
+    linetype = component
   )
 ) +
-  ggplot2::geom_rect(
-    data = therapy_bands,
-    mapping = ggplot2::aes(
-      xmin = xmin,
-      xmax = xmax,
-      ymin = -Inf,
-      ymax = Inf,
-      fill = label
-    ),
-    inherit.aes = FALSE,
-    alpha = 0.12
+  ggplot2::geom_line(
+    linewidth = 0.9
   ) +
-  ggplot2::geom_line(linewidth = 0.9) +
-  ggplot2::scale_colour_manual(values = region_colours, name = NULL) +
+  ggplot2::scale_y_log10() +
+  ggplot2::facet_wrap(
+    ~ cause,
+    scales = "free_y",
+    ncol = 1
+  ) +
   ggplot2::labs(
     x = "Year",
-    y = "YLL:YLD ratio",
-    fill = "Contextual era"
+    y = "Age-standardised rate, log scale",
+    linetype = NULL
   ) +
-  theme_mm(base_size = 10)
+  theme_mm(
+    base_size = 10
+  )
 
-### Save figures
+# ---
+# Save figures
+# ---
 
-save_plot_pdf(fig1_main, "figure_1_burden_composition_and_ratio.pdf", width = 7.5, height = 7)
-save_plot_pdf(fig2_main, "figure_2_yll_yld_ratio_regional_trends_and_country_dumbbell.pdf", width = 7.5, height = 11)
-save_plot_pdf(fig3_main, "figure_3_health_expenditure_yll_yld_ratio_2022.pdf", width = 7.5, height = 5)
+save_plot_pdf(
+  fig1_main,
+  "figure_1_yll_yld_and_yld_share_trajectories.pdf",
+  width = 7.5,
+  height = 9
+)
 
-save_plot_pdf(p_s1_comparator_yll_yld, "figure_s1_comparator_yll_yld_rates_logscale.pdf", width = 7.5, height = 7)
-save_plot_pdf(p_s2_comparator_yld_share, "figure_s2_comparator_yld_share_dalys.pdf", width = 7.5, height = 5)
-save_plot_pdf(p_s3_burden_shares, "figure_s3_yll_yld_share_dalys_by_region.pdf", width = 7.5, height = 6)
-save_plot_pdf(p_s4_ratio_normalised, "figure_s4_normalised_regional_yll_yld_ratio.pdf", width = 7.5, height = 5)
-save_plot_pdf(p_s5_regional_components, "figure_s5_regional_component_decomposition_2022.pdf", width = 7.5, height = 5)
-save_plot_pdf(p_s6_transition_quadrant, "figure_s6_country_transition_quadrant.pdf", width = 7.5, height = 5.5)
+save_plot_pdf(
+  fig2_main,
+  "figure_2_country_joint_change_yll_yld.pdf",
+  width = 7.5,
+  height = 6
+)
 
-if (!is.null(p_s7_gdp_scatter)) {
-  save_plot_pdf(p_s7_gdp_scatter, "figure_s7_gdp_per_capita_yll_yld_ratio_2022.pdf", width = 7.5, height = 5)
-}
+save_plot_pdf(
+  fig3_main,
+  "figure_3_regional_yll_yld_trajectories.pdf",
+  width = 7.5,
+  height = 7
+)
 
-save_plot_pdf(p_s8_inequality_metrics, "figure_s8_inequality_metrics_over_time.pdf", width = 7.5, height = 5)
+save_plot_pdf(
+  fig4_main,
+  "figure_4_health_expenditure_ppp_yll_yld_ratio_2022.pdf",
+  width = 7.5,
+  height = 5.5
+)
 
-if (!is.null(p_s9_sii)) {
-  save_plot_pdf(p_s9_sii, "figure_s9_sii_health_expenditure_rank.pdf", width = 7.5, height = 5)
-}
+save_plot_pdf(
+  p_s1_estimand_yll,
+  "figure_s1_equal_country_vs_population_weighted_yll.pdf",
+  width = 7.5,
+  height = 5
+)
 
-save_plot_pdf(p_s10_sex_region, "figure_s10_sex_specific_regional_yll_yld_trends.pdf", width = 7.5, height = 5)
-save_plot_pdf(p_s11_leave_one_out, "figure_s11_leave_one_country_out_sensitivity.pdf", width = 7.5, height = 8)
-save_plot_pdf(p_s12_estimand_sensitivity, "figure_s12_ratio_estimand_sensitivity.pdf", width = 7.5, height = 5)
+save_plot_pdf(
+  p_s2_estimand_yld,
+  "figure_s2_equal_country_vs_population_weighted_yld.pdf",
+  width = 7.5,
+  height = 5
+)
 
-if (!is.null(p_s13_ratio_uncertainty)) {
-  save_plot_pdf(p_s13_ratio_uncertainty, "figure_s13_simulated_ratio_uncertainty.pdf", width = 7.5, height = 5)
-}
+save_plot_pdf(
+  p_s3_estimand_share,
+  "figure_s3_equal_country_vs_population_weighted_yld_share.pdf",
+  width = 7.5,
+  height = 5
+)
 
-save_plot_pdf(p_s14_incidence, "figure_s14_gbd_globocan_incidence_concordance.pdf", width = 7.5, height = 5)
-save_plot_pdf(p_s15_mortality, "figure_s15_gbd_globocan_mortality_concordance.pdf", width = 7.5, height = 5)
-save_plot_pdf(p_s16_ecis, "figure_s16_gbd_ecis_prevalence_concordance.pdf", width = 7.5, height = 5)
+save_plot_pdf(
+  p_s4_estimand_ratio,
+  "figure_s4_equal_country_vs_population_weighted_ratio.pdf",
+  width = 7.5,
+  height = 5
+)
 
-if (!is.null(p_s17_ecis_historical)) {
-  save_plot_pdf(p_s17_ecis_historical, "figure_s17_ecis_selected_country_trends.pdf", width = 7.5, height = 10)
-}
+save_plot_pdf(
+  p_s5_country_ratio,
+  "figure_s5_country_yll_yld_ratio_2000_2022.pdf",
+  width = 7.5,
+  height = 10
+)
 
-save_plot_pdf(p_s18_therapy, "figure_s18_therapy_context_regional_yll_yld_trends.pdf", width = 7.5, height = 5)
+save_plot_pdf(
+  p_s6_dispersion,
+  "figure_s6_between_country_dispersion.pdf",
+  width = 7.5,
+  height = 8
+)
 
-### Save tables
+save_plot_pdf(
+  p_s7_sex_yll,
+  "figure_s7_sex_specific_yll_trajectories.pdf",
+  width = 7.5,
+  height = 5
+)
 
-write_table(europe_overall, "table_europe_overall_trends.csv")
-write_table(region_summary, "table_s3_regional_summary_2000_2022.csv")
-write_table(country_transition_typology, "table_s4_country_transition_typology.csv")
-write_table(table_s5_health_expenditure_inequality_metrics, "table_s5_health_expenditure_inequality_metrics.csv")
-write_table(table_s7_sex_specific_summary_2000_2022, "table_s7_sex_specific_summary_2000_2022.csv")
-write_table(model_fixed_effects, "table_s8_mixed_model_fixed_effects.csv")
-write_table(model_log_fixed_effects, "table_s9_log_scale_mixed_model_fixed_effects.csv")
-write_table(leave_one_country_out, "table_s10_leave_one_country_out.csv")
-write_table(europe_ratio_simulated_ui, "table_s11_simulated_ratio_uncertainty.csv")
-write_table(external_source_concordance_statistics, "table_s12_external_source_concordance_statistics.csv")
+save_plot_pdf(
+  p_s8_sex_yld,
+  "figure_s8_sex_specific_yld_trajectories.pdf",
+  width = 7.5,
+  height = 5
+)
 
-write_table(table_s2_comparator_cancer_summary_2000_2022, "table_s2_comparator_cancer_summary_2000_2022.csv")
-write_table(country_change, "table_country_change_2000_2022.csv")
-write_table(regional_trends, "table_regional_trends.csv")
-write_table(sex_summary, "table_sex_summary_2000_2022.csv")
-write_table(sex_gap_summary, "table_sex_east_west_gap_summary.csv")
-write_table(sex_model_terms, "table_sex_model_terms.csv")
-write_table(ineq_dispersion, "table_inequality_dispersion.csv")
-write_table(ineq_full, "table_inequality_full_sii_rii.csv")
-write_table(therapy_era_slopes, "table_therapy_era_slopes.csv")
-write_table(overall_ratio_change, "table_overall_ratio_change.csv")
-write_table(burden_share_trends, "table_s_burden_share_trends.csv")
-write_table(regional_ratio_normalised, "table_s_regional_ratio_normalised.csv")
-write_table(europe_ratio_estimand_sensitivity, "table_s_ratio_estimand_sensitivity.csv")
-write_table(regional_component_decomposition_2022, "table_s_regional_component_decomposition_2022.csv")
+save_plot_pdf(
+  p_s9_leave_one_out,
+  "figure_s9_leave_one_country_out_component_sensitivity.pdf",
+  width = 7.5,
+  height = 11
+)
 
-if (nrow(health_exp_scatter_data) > 0) {
-  write_table(health_exp_scatter_data, "table_health_expenditure_scatter_data.csv")
-  write_table(health_exp_correlation_2022, "table_health_expenditure_correlation_2022.csv")
-  write_table(health_exp_lm_2022_summary, "table_health_expenditure_lm_2022.csv")
-}
+save_plot_pdf(
+  p_s10_health_influence,
+  "figure_s10_health_expenditure_influence_diagnostics.pdf",
+  width = 7.5,
+  height = 5
+)
 
-if (nrow(gdp_scatter_data) > 0) {
-  write_table(gdp_scatter_data, "table_s_gdp_scatter_data.csv")
-  write_table(gdp_correlation_2022, "table_gdp_correlation_2022.csv")
-}
+save_plot_pdf(
+  p_s11_health_leave_one_out,
+  "figure_s11_health_expenditure_leave_one_country_out.pdf",
+  width = 7.5,
+  height = 8
+)
+
+save_plot_pdf(
+  p_s12_model_residuals,
+  "figure_s12_longitudinal_model_residuals.pdf",
+  width = 7.5,
+  height = 8
+)
+
+save_plot_pdf(
+  p_s13_model_qq,
+  "figure_s13_longitudinal_model_qq_plots.pdf",
+  width = 7.5,
+  height = 8
+)
+
+save_plot_pdf(
+  p_s14_incidence,
+  "figure_s14_gbd_globocan_incidence_cross_source.pdf",
+  width = 7.5,
+  height = 5
+)
+
+save_plot_pdf(
+  p_s15_mortality,
+  "figure_s15_gbd_globocan_mortality_cross_source.pdf",
+  width = 7.5,
+  height = 5
+)
+
+save_plot_pdf(
+  p_s16_prevalence,
+  "figure_s16_gbd_ecis_prevalence_cross_source.pdf",
+  width = 7.5,
+  height = 5
+)
+
+save_plot_pdf(
+  p_s17_comparator_components,
+  "figure_s17_comparator_disease_components.pdf",
+  width = 7.5,
+  height = 7
+)
+
+# ---
+# Save tables
+# ---
+
+write_table(
+  europe_equal_country,
+  "table_europe_equal_country_trends.csv"
+)
+
+write_table(
+  europe_population_weighted,
+  "table_europe_population_weighted_trends.csv"
+)
+
+write_table(
+  table_s2_european_burden_estimates_2000_2022,
+  "table_s2_european_burden_estimates_2000_2022.csv"
+)
+
+write_table(
+  regional_endpoint_summary,
+  "table_s3_regional_yll_yld_summary_2000_2022.csv"
+)
+
+write_table(
+  country_change,
+  "table_s4_country_component_changes_2000_2022.csv"
+)
+
+write_table(
+  country_pattern_counts,
+  "table_country_component_pattern_counts.csv"
+)
+
+write_table(
+  model_change_summary,
+  "table_s5_longitudinal_model_based_changes.csv"
+)
+
+write_table(
+  model_fixed_effects,
+  "table_s6_longitudinal_model_fixed_effects.csv"
+)
+
+write_table(
+  model_diagnostics,
+  "table_s7_longitudinal_model_diagnostics.csv"
+)
+
+write_table(
+  sex_endpoint_summary,
+  "table_s8_sex_specific_component_summary_2000_2022.csv"
+)
+
+write_table(
+  health_exp_correlation_2022,
+  "table_s9_health_expenditure_correlation_2022.csv"
+)
+
+write_table(
+  health_exp_regression_results,
+  "table_s10_health_expenditure_regression_results.csv"
+)
+
+write_table(
+  health_exp_model_fit,
+  "table_s11_health_expenditure_model_fit.csv"
+)
+
+write_table(
+  health_exp_influence,
+  "table_s12_health_expenditure_influence.csv"
+)
+
+write_table(
+  health_exp_leave_one_out,
+  "table_s13_health_expenditure_leave_one_country_out.csv"
+)
+
+write_table(
+  nominal_health_exp_sensitivity_results,
+  "table_s14_nominal_health_expenditure_sensitivity.csv"
+)
+
+write_table(
+  gdp_sensitivity_results,
+  "table_s15_gdp_ppp_sensitivity.csv"
+)
+
+write_table(
+  external_source_comparison_statistics,
+  "table_s16_external_source_comparison_statistics.csv"
+)
+
+write_table(
+  comparator_summary_2000_2022,
+  "table_s17_comparator_disease_summary_2000_2022.csv"
+)
+
+write_table(
+  leave_one_country_out,
+  "table_leave_one_country_out_component_sensitivity.csv"
+)
+
+write_table(
+  estimand_sensitivity,
+  "table_estimand_sensitivity_trajectories.csv"
+)
+
+write_table(
+  inequality_dispersion,
+  "table_between_country_dispersion.csv"
+)
+
+write_table(
+  model_diagnostic_data,
+  "table_longitudinal_model_diagnostic_data.csv"
+)
+
+write_table(
+  incidence_cross_source,
+  "table_gbd_globocan_incidence_cross_source_data.csv"
+)
+
+write_table(
+  mortality_cross_source,
+  "table_gbd_globocan_mortality_cross_source_data.csv"
+)
+
+write_table(
+  prevalence_cross_source,
+  "table_gbd_ecis_prevalence_cross_source_data.csv"
+)
+
+# ---
+# Run log
+# ---
 
 write_run_log(
   script_name = "06_analysis_main.R",
   notes = c(
-    paste0("Rows in analysis master: ", nrow(df_all)),
-    paste0("Countries in primary both-sex analysis: ", expected_n_primary_countries),
-    paste0("GDP sensitivity figure available: ", ifelse(!is.null(p_s7_gdp_scatter), "Yes", "No")),
-    paste0("SII figure available: ", ifelse(!is.null(p_s9_sii), "Yes", "No")),
-    paste0("Simulated ratio uncertainty available: ", ifelse(!is.null(p_s13_ratio_uncertainty), "Yes", "No")),
-    paste0("ECIS historical figure available: ", ifelse(!is.null(p_s17_ecis_historical), "Yes", "No")),
-    "Figures and supplementary tables saved using manuscript order.",
-    "yll_yld_ratio is the canonical ratio variable."
+    paste0(
+      "Rows in analysis master: ",
+      nrow(df_all)
+    ),
+    
+    paste0(
+      "Countries in primary both-sex analysis: ",
+      expected_n_primary_countries
+    ),
+    
+    paste0(
+      "Countries in 2022 PPP health-expenditure analysis: ",
+      nrow(health_exp_2022)
+    ),
+    
+    paste0(
+      "Equal-country and population-weighted estimands created: Yes"
+    ),
+    
+    paste0(
+      "Primary burden components: yll_rate and yld_rate"
+    ),
+    
+    paste0(
+      "Key secondary composition measure: yld_share_dalys"
+    ),
+    
+    paste0(
+      "Secondary ratio measure: yll_yld_ratio"
+    ),
+    
+    paste0(
+      "Nonlinear spline models with country-sex random intercepts and AR(1) fitted: Yes"
+    ),
+    
+    paste0(
+      "Approximate simulated ratio uncertainty removed: Yes"
+    ),
+    
+    paste0(
+      "Subjective country transition typology removed: Yes"
+    ),
+    
+    paste0(
+      "Therapy-era slope analysis removed: Yes"
+    ),
+    
+    paste0(
+      "Conventional SII/RII analysis removed from primary script: Yes"
+    ),
+    
+    paste0(
+      "External-source analyses renamed and expanded: Yes"
+    )
   )
 )
 
-message("Main figures, supplementary figures, and tables saved in manuscript order.")
+message(
+  "Main analysis completed."
+)
+
+message(
+  "Primary figures and supplementary figures saved."
+)
+
+message(
+  "YLL and YLD are the co-primary analytical outcomes."
+)
+
+message(
+  "PPP-adjusted health expenditure is the primary economic exposure."
+)
