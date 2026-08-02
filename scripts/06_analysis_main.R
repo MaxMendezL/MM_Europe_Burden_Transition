@@ -2045,80 +2045,136 @@ comparator_summary_2000_2022 <- controls_europe %>%
   ) %>%
   dplyr::arrange(cause)
 
-# ---
-# Main Figure 1
-# Fatal and non-fatal burden trajectories
-# ---
+### Main Figure 1
+### Fatal and non-fatal burden trajectories with comparator context
 
-fig1_components <- europe_equal_country %>%
+format_lancet_number <- function(x, digits = 1) {
+  out <- ifelse(
+    is.na(x),
+    "NA",
+    sprintf(paste0("%.", digits, "f"), x)
+  )
+  
+  stringr::str_replace_all(out, "\\.", "·")
+}
+
+format_lancet_percent <- function(x, digits = 2) {
+  paste0(
+    format_lancet_number(100 * x, digits = digits),
+    "%"
+  )
+}
+
+### Panel A: indexed YLL and YLD trajectories
+
+fig1_index <- europe_equal_country %>%
+  dplyr::arrange(year) %>%
+  dplyr::mutate(
+    yll_index = 100 * yll_rate / yll_rate[year == 2000],
+    yld_index = 100 * yld_rate / yld_rate[year == 2000]
+  ) %>%
   dplyr::select(
     year,
-    yll_rate,
-    yld_rate
+    yll_index,
+    yld_index
   ) %>%
   tidyr::pivot_longer(
-    cols = c(
-      yll_rate,
-      yld_rate
-    ),
+    cols = c(yll_index, yld_index),
     names_to = "component",
-    values_to = "rate"
+    values_to = "index"
   ) %>%
   dplyr::mutate(
     component = dplyr::recode(
       component,
-      yll_rate =
-        "Years of life lost",
-      yld_rate =
-        "Years lived with disability"
+      yll_index = "Years of life lost",
+      yld_index = "Years lived with disability"
     )
   )
 
-p1a <- fig1_components %>%
-  dplyr::filter(
-    component ==
-      "Years of life lost"
-  ) %>%
-  ggplot2::ggplot(
-    ggplot2::aes(
-      x = year,
-      y = rate
+fig1_index_endpoints <- fig1_index %>%
+  dplyr::filter(year %in% c(2000, 2022)) %>%
+  dplyr::mutate(
+    label = format_lancet_number(index, digits = 0),
+    hjust = dplyr::case_when(
+      year == 2000 ~ 1.15,
+      year == 2022 ~ -0.15,
+      TRUE ~ 0.5
     )
+  )
+
+p1a <- ggplot2::ggplot(
+  fig1_index,
+  ggplot2::aes(
+    x = year,
+    y = index,
+    colour = component
+  )
+) +
+  ggplot2::geom_hline(
+    yintercept = 100,
+    linetype = "dashed",
+    colour = "grey70",
+    linewidth = 0.4
   ) +
   ggplot2::geom_line(
-    linewidth = 0.9
+    linewidth = 1
+  ) +
+  ggplot2::geom_point(
+    data = fig1_index_endpoints,
+    size = 2
+  ) +
+  ggplot2::geom_text(
+    data = fig1_index_endpoints,
+    ggplot2::aes(
+      label = label,
+      hjust = hjust
+    ),
+    vjust = -0.8,
+    size = 3,
+    show.legend = FALSE
+  ) +
+  ggplot2::scale_colour_manual(
+    values = c(
+      "Years of life lost" = "#2B4C7E",
+      "Years lived with disability" = "#D9822B"
+    ),
+    name = NULL
+  ) +
+  ggplot2::scale_y_continuous(
+    limits = c(80, 135),
+    breaks = seq(80, 140, by = 20),
+    expand = c(0, 0)
+  ) +
+  ggplot2::scale_x_continuous(
+    breaks = c(2000, 2005, 2010, 2015, 2020),
+    limits = c(1998.8, 2023.2),
+    expand = c(0, 0)
   ) +
   ggplot2::labs(
     x = "Year",
-    y = "Age-standardised YLL rate per 100,000"
+    y = "Indexed age-standardised rate, 2000 = 100"
   ) +
   theme_mm(
     base_size = 10
+  ) +
+  ggplot2::theme(
+    legend.position = "top"
   )
 
-p1b <- fig1_components %>%
-  dplyr::filter(
-    component ==
-      "Years lived with disability"
-  ) %>%
-  ggplot2::ggplot(
-    ggplot2::aes(
-      x = year,
-      y = rate
+### Panel B: YLD share of DALYs
+
+fig1_yld_share_endpoints <- europe_equal_country %>%
+  dplyr::filter(year %in% c(2000, 2022)) %>%
+  dplyr::mutate(
+    label = format_lancet_percent(mean_country_yld_share, digits = 2),
+    hjust = dplyr::case_when(
+      year == 2000 ~ 1.15,
+      year == 2022 ~ -0.15,
+      TRUE ~ 0.5
     )
-  ) +
-  ggplot2::geom_line(
-    linewidth = 0.9
-  ) +
-  ggplot2::labs(
-    x = "Year",
-    y = "Age-standardised YLD rate per 100,000"
-  ) +
-  theme_mm(
-    base_size = 10
   )
 
-p1c <- ggplot2::ggplot(
+p1b <- ggplot2::ggplot(
   europe_equal_country,
   ggplot2::aes(
     x = year,
@@ -2126,25 +2182,265 @@ p1c <- ggplot2::ggplot(
   )
 ) +
   ggplot2::geom_line(
-    linewidth = 0.9
+    linewidth = 1,
+    colour = "#D9822B"
+  ) +
+  ggplot2::geom_point(
+    data = fig1_yld_share_endpoints,
+    size = 2,
+    colour = "#D9822B"
+  ) +
+  ggplot2::geom_text(
+    data = fig1_yld_share_endpoints,
+    ggplot2::aes(
+      label = label,
+      hjust = hjust
+    ),
+    vjust = -0.8,
+    size = 3
   ) +
   ggplot2::scale_y_continuous(
-    labels =
-      scales::percent_format(
-        accuracy = 0.1
-      )
+    labels = scales::percent_format(accuracy = 1),
+    limits = c(0, 0.065),
+    expand = c(0, 0)
+  ) +
+  ggplot2::scale_x_continuous(
+    breaks = c(2000, 2005, 2010, 2015, 2020),
+    limits = c(1998.8, 2023.2),
+    expand = c(0, 0)
   ) +
   ggplot2::labs(
     x = "Year",
-    y = "Mean country-level YLD share of DALYs"
+    y = "YLD share of DALYs"
   ) +
   theme_mm(
     base_size = 10
   )
 
-fig1_main <- p1a / p1b / p1c +
+### Panel C: YLL:YLD ratio
+
+fig1_ratio_endpoints <- europe_equal_country %>%
+  dplyr::filter(year %in% c(2000, 2022)) %>%
+  dplyr::mutate(
+    label = format_lancet_number(mean_country_yll_yld_ratio, digits = 1),
+    hjust = dplyr::case_when(
+      year == 2000 ~ 1.15,
+      year == 2022 ~ -0.15,
+      TRUE ~ 0.5
+    )
+  )
+
+p1c <- ggplot2::ggplot(
+  europe_equal_country,
+  ggplot2::aes(
+    x = year,
+    y = mean_country_yll_yld_ratio
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 1,
+    colour = "#2B4C7E"
+  ) +
+  ggplot2::geom_point(
+    data = fig1_ratio_endpoints,
+    size = 2,
+    colour = "#2B4C7E"
+  ) +
+  ggplot2::geom_text(
+    data = fig1_ratio_endpoints,
+    ggplot2::aes(
+      label = label,
+      hjust = hjust
+    ),
+    vjust = -0.8,
+    size = 3
+  ) +
+  ggplot2::scale_y_continuous(
+    limits = c(0, 40),
+    breaks = seq(0, 40, by = 10),
+    expand = c(0, 0)
+  ) +
+  ggplot2::scale_x_continuous(
+    breaks = c(2000, 2005, 2010, 2015, 2020),
+    limits = c(1998.8, 2023.2),
+    expand = c(0, 0)
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "YLL:YLD ratio"
+  ) +
+  theme_mm(
+    base_size = 10
+  )
+
+### Panel D: simplified comparator table
+
+fig1d_table <- comparator_summary_2000_2022 %>%
+  dplyr::mutate(
+    disease = dplyr::case_when(
+      cause == "Pancreatic cancer" ~ "Pancreatic cancer",
+      cause == "Multiple myeloma" ~ "Multiple myeloma",
+      cause %in% c(
+        "Chronic myeloid leukaemia",
+        "Chronic myeloid leukemia"
+      ) ~ "Chronic myeloid leukaemia",
+      TRUE ~ as.character(cause)
+    ),
+    disease = factor(
+      disease,
+      levels = c(
+        "Pancreatic cancer",
+        "Multiple myeloma",
+        "Chronic myeloid leukaemia"
+      )
+    ),
+    yld_share_text = paste0(
+      format_lancet_percent(yld_share_dalys_2000, digits = 2),
+      " \u2192 ",
+      format_lancet_percent(yld_share_dalys_2022, digits = 2)
+    ),
+    ratio_2022_text =
+      format_lancet_number(yll_yld_ratio_2022, digits = 2),
+    component_pattern = dplyr::case_when(
+      yll_percent_change > 0 & yld_percent_change > 0 ~
+        "YLL \u2191; YLD \u2191",
+      yll_percent_change < 0 & yld_percent_change > 0 ~
+        "YLL \u2193; YLD \u2191",
+      yll_percent_change < 0 & yld_percent_change < 0 ~
+        "YLL \u2193; YLD \u2193",
+      yll_percent_change > 0 & yld_percent_change < 0 ~
+        "YLL \u2191; YLD \u2193",
+      TRUE ~
+        "Mixed"
+    )
+  ) %>%
+  dplyr::arrange(disease) %>%
+  dplyr::mutate(
+    row = dplyr::row_number(),
+    y = dplyr::case_when(
+      row == 1 ~ 3,
+      row == 2 ~ 2,
+      row == 3 ~ 1,
+      TRUE ~ NA_real_
+    )
+  )
+
+fig1d_header <- tibble::tibble(
+  x = c(0.02, 0.42, 0.67, 0.86),
+  y = 4,
+  label = c(
+    "Disease",
+    "YLD share of DALYs\n2000 \u2192 2022",
+    "YLL:YLD\nratio, 2022",
+    "Component\npattern"
+  ),
+  hjust = c(0, 0.5, 0.5, 0.5),
+  fontface = "bold",
+  size = c(3.2, 3.1, 3.1, 3.1)
+)
+
+fig1d_body <- dplyr::bind_rows(
+  fig1d_table %>%
+    dplyr::transmute(
+      x = 0.02,
+      y = y,
+      label = as.character(disease),
+      hjust = 0,
+      fontface = dplyr::if_else(
+        disease == "Multiple myeloma",
+        "bold",
+        "plain"
+      ),
+      size = 3.1
+    ),
+  
+  fig1d_table %>%
+    dplyr::transmute(
+      x = 0.42,
+      y = y,
+      label = yld_share_text,
+      hjust = 0.5,
+      fontface = "plain",
+      size = 3.1
+    ),
+  
+  fig1d_table %>%
+    dplyr::transmute(
+      x = 0.67,
+      y = y,
+      label = ratio_2022_text,
+      hjust = 0.5,
+      fontface = "plain",
+      size = 3.1
+    ),
+  
+  fig1d_table %>%
+    dplyr::transmute(
+      x = 0.86,
+      y = y,
+      label = component_pattern,
+      hjust = 0.5,
+      fontface = "plain",
+      size = 3.1
+    )
+)
+
+p1d <- ggplot2::ggplot() +
+  ggplot2::annotate(
+    "rect",
+    xmin = 0,
+    xmax = 1,
+    ymin = 3.55,
+    ymax = 4.45,
+    fill = "grey95",
+    colour = NA
+  ) +
+  ggplot2::geom_hline(
+    yintercept = c(3.5, 2.5, 1.5, 0.5),
+    colour = "grey85",
+    linewidth = 0.3
+  ) +
+  ggplot2::geom_text(
+    data = fig1d_header,
+    ggplot2::aes(
+      x = x,
+      y = y,
+      label = label,
+      hjust = hjust,
+      fontface = fontface,
+      size = size
+    ),
+    lineheight = 0.9
+  ) +
+  ggplot2::geom_text(
+    data = fig1d_body,
+    ggplot2::aes(
+      x = x,
+      y = y,
+      label = label,
+      hjust = hjust,
+      fontface = fontface,
+      size = size
+    )
+  ) +
+  ggplot2::scale_size_identity() +
+  ggplot2::coord_cartesian(
+    xlim = c(0, 1),
+    ylim = c(0.45, 4.45),
+    clip = "off"
+  ) +
+  ggplot2::labs(
+    x = NULL,
+    y = NULL
+  ) +
+  ggplot2::theme_void() +
+  ggplot2::theme(
+    plot.margin = ggplot2::margin(4, 8, 4, 8)
+  )
+
+fig1_main <- p1a / (p1b | p1c) / p1d +
   patchwork::plot_layout(
-    heights = c(1, 1, 1)
+    heights = c(1.1, 1, 0.9)
   ) +
   patchwork::plot_annotation(
     tag_levels = "a"
@@ -2889,21 +3185,21 @@ save_plot_pdf(
   fig1_main,
   "figure_1_yll_yld_and_yld_share_trajectories.pdf",
   width = 7.5,
-  height = 9
+  height = 8
 )
 
 save_plot_pdf(
   fig2_main,
-  "figure_2_country_joint_change_yll_yld.pdf",
+  "figure_2_regional_yll_yld_trajectories.pdf",
   width = 7.5,
-  height = 6
+  height = 7
 )
 
 save_plot_pdf(
   fig3_main,
-  "figure_3_regional_yll_yld_trajectories.pdf",
+  "figure_3_country_joint_change_yll_yld.pdf",
   width = 7.5,
-  height = 7
+  height = 6
 )
 
 save_plot_pdf(
