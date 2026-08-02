@@ -2452,84 +2452,273 @@ fig1_main <- p1a / (p1b | p1c) / p1d +
       )
   )
 
-# ---
-# Main Figure 2
-# Regional component trajectories
-# ---
 
-regional_components_long <- regional_trends %>%
-  dplyr::select(
-    region,
-    year,
-    yll_rate,
-    yld_rate
-  ) %>%
-  tidyr::pivot_longer(
-    cols = c(
-      yll_rate,
-      yld_rate
-    ),
-    names_to = "component",
-    values_to = "rate"
-  ) %>%
-  dplyr::mutate(
-    component = dplyr::recode(
-      component,
-      yll_rate =
-        "Years of life lost",
-      yld_rate =
-        "Years lived with disability"
+### Main Figure 2
+### Regional trajectories and country-level ratio heterogeneity
+
+if (!exists("format_lancet_number")) {
+  format_lancet_number <- function(x, digits = 1) {
+    out <- ifelse(
+      is.na(x),
+      "NA",
+      sprintf(paste0("%.", digits, "f"), x)
     )
-  )
+    
+    stringr::str_replace_all(out, "\\.", "·")
+  }
+}
 
-fig2_main <- ggplot2::ggplot(
-  regional_components_long,
+### Regional line panels
+
+regional_2022_labels <- regional_trends %>%
+  dplyr::filter(year == 2022)
+
+p2a <- ggplot2::ggplot(
+  regional_trends,
   ggplot2::aes(
     x = year,
-    y = rate,
+    y = yll_rate,
     colour = region
   )
 ) +
   ggplot2::geom_line(
     linewidth = 0.9
   ) +
-  ggplot2::facet_wrap(
-    ~ component,
-    scales = "free_y",
-    ncol = 1
+  ggplot2::geom_point(
+    data = regional_2022_labels,
+    size = 1.8
   ) +
   ggplot2::scale_colour_manual(
     values = region_colours,
     name = NULL
   ) +
+  ggplot2::scale_x_continuous(
+    breaks = c(2000, 2005, 2010, 2015, 2020),
+    limits = c(2000, 2022),
+    expand = ggplot2::expansion(mult = c(0.01, 0.04))
+  ) +
   ggplot2::labs(
-    x = "Year",
-    y = "Age-standardised rate per 100,000"
+    x = NULL,
+    y = "YLL rate"
   ) +
   theme_mm(
-    base_size = 10
+    base_size = 9.5
   ) +
   ggplot2::theme(
     legend.position = "top",
-    strip.text =
-      ggplot2::element_text(
-        face = "bold"
-      )
+    axis.title.y = ggplot2::element_text(face = "bold")
   )
 
-# ---
-# Main Figure 3
-# Joint country-level change in YLL and YLD
-# ---
+p2b <- ggplot2::ggplot(
+  regional_trends,
+  ggplot2::aes(
+    x = year,
+    y = yld_rate,
+    colour = region
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::geom_point(
+    data = regional_2022_labels,
+    size = 1.8
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::scale_x_continuous(
+    breaks = c(2000, 2005, 2010, 2015, 2020),
+    limits = c(2000, 2022),
+    expand = ggplot2::expansion(mult = c(0.01, 0.04))
+  ) +
+  ggplot2::labs(
+    x = NULL,
+    y = "YLD rate"
+  ) +
+  theme_mm(
+    base_size = 9.5
+  ) +
+  ggplot2::theme(
+    legend.position = "none",
+    axis.title.y = ggplot2::element_text(face = "bold")
+  )
+
+p2c <- ggplot2::ggplot(
+  regional_trends,
+  ggplot2::aes(
+    x = year,
+    y = mean_country_yll_yld_ratio,
+    colour = region
+  )
+) +
+  ggplot2::geom_line(
+    linewidth = 0.9
+  ) +
+  ggplot2::geom_point(
+    data = regional_2022_labels,
+    size = 1.8
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::scale_x_continuous(
+    breaks = c(2000, 2005, 2010, 2015, 2020),
+    limits = c(2000, 2022),
+    expand = ggplot2::expansion(mult = c(0.01, 0.04))
+  ) +
+  ggplot2::labs(
+    x = "Year",
+    y = "YLL:YLD ratio"
+  ) +
+  theme_mm(
+    base_size = 9.5
+  ) +
+  ggplot2::theme(
+    legend.position = "none",
+    axis.title.y = ggplot2::element_text(face = "bold")
+  )
+
+### Country-level YLL:YLD ratio dumbbell
+
+country_ratio_plot_data <- country_change %>%
+  dplyr::mutate(
+    country = forcats::fct_reorder(
+      country,
+      yll_yld_ratio_2022
+    )
+  )
+
+ratio_x_max <- max(
+  country_ratio_plot_data$yll_yld_ratio_2000,
+  country_ratio_plot_data$yll_yld_ratio_2022,
+  na.rm = TRUE
+) * 1.05
+
+p2d <- ggplot2::ggplot(
+  country_ratio_plot_data
+) +
+  ggplot2::geom_segment(
+    ggplot2::aes(
+      x = yll_yld_ratio_2000,
+      xend = yll_yld_ratio_2022,
+      y = country,
+      yend = country
+    ),
+    colour = "grey75",
+    linewidth = 0.65
+  ) +
+  ggplot2::geom_point(
+    ggplot2::aes(
+      x = yll_yld_ratio_2000,
+      y = country
+    ),
+    colour = "grey45",
+    size = 1.5
+  ) +
+  ggplot2::geom_point(
+    ggplot2::aes(
+      x = yll_yld_ratio_2022,
+      y = country,
+      colour = region
+    ),
+    size = 2
+  ) +
+  ggplot2::scale_colour_manual(
+    values = region_colours,
+    name = NULL
+  ) +
+  ggplot2::scale_x_continuous(
+    limits = c(0, ratio_x_max),
+    breaks = seq(0, ceiling(ratio_x_max / 10) * 10, by = 10),
+    expand = c(0, 0)
+  ) +
+  ggplot2::labs(
+    x = "YLL:YLD ratio",
+    y = NULL,
+    caption = "Grey dots indicate 2000; coloured dots indicate 2022."
+  ) +
+  theme_mm(
+    base_size = 7.7
+  ) +
+  ggplot2::theme(
+    legend.position = "none",
+    axis.text.y = ggplot2::element_text(size = 6.8),
+    plot.caption = ggplot2::element_text(
+      hjust = 0,
+      colour = "grey35",
+      size = 7.2
+    )
+  )
+
+fig2_main <- ((p2a / p2b / p2c) | p2d) +
+  patchwork::plot_layout(
+    widths = c(1.0, 1.35),
+    guides = "collect"
+  ) +
+  patchwork::plot_annotation(
+    tag_levels = "a"
+  ) &
+  ggplot2::theme(
+    plot.tag = ggplot2::element_text(face = "bold"),
+    legend.position = "bottom"
+  )
+
+
+### Main Figure 3
+### Country-level joint change in YLL and YLD
+
+fig3_label_data <- dplyr::bind_rows(
+  country_change %>%
+    dplyr::slice_min(yll_percent_change, n = 2, with_ties = FALSE),
+  country_change %>%
+    dplyr::slice_max(yll_percent_change, n = 2, with_ties = FALSE),
+  country_change %>%
+    dplyr::slice_min(yld_percent_change, n = 2, with_ties = FALSE),
+  country_change %>%
+    dplyr::slice_max(yld_percent_change, n = 2, with_ties = FALSE)
+) %>%
+  dplyr::distinct(
+    iso3,
+    .keep_all = TRUE
+  )
+
+fig3_x_range <- range(
+  country_change$yll_percent_change,
+  na.rm = TRUE
+)
+
+fig3_y_range <- range(
+  country_change$yld_percent_change,
+  na.rm = TRUE
+)
+
+fig3_quadrant_labels <- tibble::tibble(
+  label = c(
+    "YLL decreased\nYLD increased",
+    "Both increased",
+    "Both decreased"
+  ),
+  x = c(
+    fig3_x_range[1] + 0.08 * diff(fig3_x_range),
+    fig3_x_range[2] - 0.18 * diff(fig3_x_range),
+    fig3_x_range[1] + 0.08 * diff(fig3_x_range)
+  ),
+  y = c(
+    fig3_y_range[2] - 0.12 * diff(fig3_y_range),
+    fig3_y_range[2] - 0.12 * diff(fig3_y_range),
+    fig3_y_range[1] + 0.12 * diff(fig3_y_range)
+  )
+)
 
 fig3_main <- ggplot2::ggplot(
   country_change,
   ggplot2::aes(
     x = yll_percent_change,
     y = yld_percent_change,
-    colour = region,
-    size = population_wb_2022,
-    label = country
+    colour = region
   )
 ) +
   ggplot2::geom_hline(
@@ -2544,29 +2733,47 @@ fig3_main <- ggplot2::ggplot(
     colour = "grey60",
     linewidth = 0.4
   ) +
+  ggplot2::geom_label(
+    data = fig3_quadrant_labels,
+    ggplot2::aes(
+      x = x,
+      y = y,
+      label = label
+    ),
+    inherit.aes = FALSE,
+    fill = "white",
+    colour = "grey35",
+    label.size = 0.15,
+    alpha = 0.85,
+    size = 2.7,
+    lineheight = 0.9
+  ) +
   ggplot2::geom_point(
-    alpha = 0.85
+    size = 2.6,
+    alpha = 0.9
   ) +
   ggrepel::geom_text_repel(
-    size = 2.5,
-    max.overlaps = 20,
+    data = fig3_label_data,
+    ggplot2::aes(
+      label = country
+    ),
+    size = 2.6,
+    max.overlaps = Inf,
     show.legend = FALSE
   ) +
   ggplot2::scale_colour_manual(
     values = region_colours,
     name = NULL
   ) +
-  ggplot2::scale_size_continuous(
-    labels =
-      scales::label_number(
-        scale = 1e-6,
-        suffix = " million"
-      ),
-    name = "Population in 2022"
+  ggplot2::scale_x_continuous(
+    labels = function(x) paste0(x, "%")
+  ) +
+  ggplot2::scale_y_continuous(
+    labels = function(x) paste0(x, "%")
   ) +
   ggplot2::labs(
-    x = "Change in age-standardised YLL rate, 2000-2022 (%)",
-    y = "Change in age-standardised YLD rate, 2000-2022 (%)"
+    x = "Change in age-standardised YLL rate, 2000-2022",
+    y = "Change in age-standardised YLD rate, 2000-2022"
   ) +
   theme_mm(
     base_size = 10
@@ -2576,18 +2783,64 @@ fig3_main <- ggplot2::ggplot(
   )
 
 
-# ---
-# Main Figure 4
-# Health expenditure and burden composition
-# ---
+### Main Figure 4
+### Health expenditure and burden composition
+
+health_exp_region_term <- health_exp_regression_results %>%
+  dplyr::filter(
+    model == "Region-adjusted ratio model",
+    term == "log_health_exp_pc_ppp"
+  ) %>%
+  dplyr::slice(1)
+
+health_exp_annotation <- paste0(
+  "Pearson r = ",
+  format_lancet_number(
+    health_exp_correlation_2022$pearson_r,
+    digits = 2
+  ),
+  "\nSpearman \u03c1 = ",
+  format_lancet_number(
+    health_exp_correlation_2022$spearman_rho,
+    digits = 2
+  ),
+  "\nRegion-adjusted \u03b2 = ",
+  format_lancet_number(
+    health_exp_region_term$estimate,
+    digits = 2
+  )
+)
+
+health_exp_label_data <- dplyr::bind_rows(
+  health_exp_2022 %>%
+    dplyr::slice_min(health_exp_pc_ppp, n = 1, with_ties = FALSE),
+  health_exp_2022 %>%
+    dplyr::slice_max(health_exp_pc_ppp, n = 1, with_ties = FALSE),
+  health_exp_2022 %>%
+    dplyr::slice_min(yll_yld_ratio, n = 1, with_ties = FALSE),
+  health_exp_2022 %>%
+    dplyr::slice_max(yll_yld_ratio, n = 1, with_ties = FALSE),
+  health_exp_influence %>%
+    dplyr::slice_head(n = 3) %>%
+    dplyr::select(
+      iso3,
+      country,
+      region,
+      health_exp_pc_ppp,
+      yll_yld_ratio
+    )
+) %>%
+  dplyr::distinct(
+    iso3,
+    .keep_all = TRUE
+  )
 
 fig4_main <- ggplot2::ggplot(
   health_exp_2022,
   ggplot2::aes(
     x = health_exp_pc_ppp,
     y = yll_yld_ratio,
-    colour = region,
-    label = country
+    colour = region
   )
 ) +
   ggplot2::geom_smooth(
@@ -2601,35 +2854,59 @@ fig4_main <- ggplot2::ggplot(
     se = TRUE,
     colour = "grey30",
     fill = "grey75",
-    alpha = 0.25
+    alpha = 0.25,
+    linewidth = 0.8
   ) +
   ggplot2::geom_point(
-    size = 2.4
+    size = 2.6,
+    alpha = 0.9
   ) +
   ggrepel::geom_text_repel(
-    size = 2.5,
-    max.overlaps = 18,
+    data = health_exp_label_data,
+    ggplot2::aes(
+      label = country
+    ),
+    size = 2.6,
+    max.overlaps = Inf,
     show.legend = FALSE
+  ) +
+  ggplot2::annotate(
+    "label",
+    x = min(health_exp_2022$health_exp_pc_ppp, na.rm = TRUE) * 1.08,
+    y = max(health_exp_2022$yll_yld_ratio, na.rm = TRUE) * 0.97,
+    label = health_exp_annotation,
+    hjust = 0,
+    vjust = 1,
+    size = 3,
+    lineheight = 0.95,
+    fill = "white",
+    colour = "grey20",
+    label.size = 0.2
   ) +
   ggplot2::scale_colour_manual(
     values = region_colours,
     name = NULL
   ) +
   ggplot2::scale_x_log10(
-    labels =
-      scales::label_number(
-        big.mark = ","
-      )
+    labels = scales::label_number(
+      big.mark = ","
+    )
   ) +
   ggplot2::labs(
     x = "Current health expenditure per capita, PPP",
-    y = "YLL:YLD ratio in 2022"
+    y = "YLL:YLD ratio in 2022",
+    caption = "Ecological association; not interpreted causally."
   ) +
   theme_mm(
     base_size = 10
   ) +
   ggplot2::theme(
-    legend.position = "top"
+    legend.position = "top",
+    plot.caption = ggplot2::element_text(
+      hjust = 0,
+      colour = "grey35",
+      size = 8
+    )
   )
 
 # ---
@@ -3190,9 +3467,9 @@ save_plot_pdf(
 
 save_plot_pdf(
   fig2_main,
-  "figure_2_regional_yll_yld_trajectories.pdf",
-  width = 7.5,
-  height = 7
+  "figure_2_regional_and_country_ratio_heterogeneity.pdf",
+  width = 8.5,
+  height = 9.5
 )
 
 save_plot_pdf(
