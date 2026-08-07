@@ -2685,14 +2685,26 @@ fig3_label_data <- dplyr::bind_rows(
     .keep_all = TRUE
   )
 
-fig3_x_range <- range(
-  country_change$yll_percent_change,
-  na.rm = TRUE
+### Explicit axis limits so the bottom-left quadrant is visible
+
+fig3_x_min <- min(
+  -35,
+  floor(min(country_change$yll_percent_change, na.rm = TRUE) / 10) * 10
 )
 
-fig3_y_range <- range(
-  country_change$yld_percent_change,
-  na.rm = TRUE
+fig3_x_max <- max(
+  175,
+  ceiling(max(country_change$yll_percent_change, na.rm = TRUE) / 25) * 25
+)
+
+fig3_y_min <- min(
+  -25,
+  floor(min(country_change$yld_percent_change, na.rm = TRUE) / 10) * 10 - 5
+)
+
+fig3_y_max <- max(
+  350,
+  ceiling(max(country_change$yld_percent_change, na.rm = TRUE) / 50) * 50
 )
 
 fig3_quadrant_labels <- tibble::tibble(
@@ -2702,14 +2714,14 @@ fig3_quadrant_labels <- tibble::tibble(
     "Both decreased"
   ),
   x = c(
-    fig3_x_range[1] + 0.08 * diff(fig3_x_range),
-    fig3_x_range[2] - 0.18 * diff(fig3_x_range),
-    fig3_x_range[1] + 0.08 * diff(fig3_x_range)
+    fig3_x_min + 0.10 * (fig3_x_max - fig3_x_min),
+    fig3_x_max - 0.18 * (fig3_x_max - fig3_x_min),
+    fig3_x_min + 0.10 * (fig3_x_max - fig3_x_min)
   ),
   y = c(
-    fig3_y_range[2] - 0.12 * diff(fig3_y_range),
-    fig3_y_range[2] - 0.12 * diff(fig3_y_range),
-    fig3_y_range[1] + 0.12 * diff(fig3_y_range)
+    fig3_y_max - 0.13 * (fig3_y_max - fig3_y_min),
+    fig3_y_max - 0.13 * (fig3_y_max - fig3_y_min),
+    fig3_y_min + 0.32 * (0 - fig3_y_min)
   )
 )
 
@@ -2733,6 +2745,24 @@ fig3_main <- ggplot2::ggplot(
     colour = "grey60",
     linewidth = 0.4
   ) +
+  ggplot2::geom_abline(
+    intercept = 0,
+    slope = 1,
+    linetype = "dotdash",
+    colour = "grey45",
+    linewidth = 0.45
+  ) +
+  ggplot2::annotate(
+    "label",
+    x = 85,
+    y = 105,
+    label = "Equal relative change\nYLL:YLD ratio unchanged",
+    size = 2.6,
+    lineheight = 0.9,
+    fill = "white",
+    colour = "grey30",
+    label.size = 0.15
+  ) +
   ggplot2::geom_label(
     data = fig3_quadrant_labels,
     ggplot2::aes(
@@ -2744,7 +2774,7 @@ fig3_main <- ggplot2::ggplot(
     fill = "white",
     colour = "grey35",
     label.size = 0.15,
-    alpha = 0.85,
+    alpha = 0.90,
     size = 2.7,
     lineheight = 0.9
   ) +
@@ -2766,9 +2796,13 @@ fig3_main <- ggplot2::ggplot(
     name = NULL
   ) +
   ggplot2::scale_x_continuous(
+    limits = c(fig3_x_min, fig3_x_max),
+    breaks = seq(-50, 200, by = 50),
     labels = function(x) paste0(x, "%")
   ) +
   ggplot2::scale_y_continuous(
+    limits = c(fig3_y_min, fig3_y_max),
+    breaks = seq(0, fig3_y_max, by = 100),
     labels = function(x) paste0(x, "%")
   ) +
   ggplot2::labs(
@@ -2781,7 +2815,6 @@ fig3_main <- ggplot2::ggplot(
   ggplot2::theme(
     legend.position = "top"
   )
-
 
 ### Main Figure 4
 ### Health expenditure and burden composition
