@@ -1,31 +1,32 @@
-# Multiple Myeloma Burden Transition
-Reproducible analysis pipeline to analyle the changing burden of multiple myeloma in Europe with a focus on the shift from fatal to chronic burden and   inequality. The Analysis uses the Global Burden of Disease (GBD) Dataset, and validates the results with the GLOBOCAN and European Cancer Information System (ECIS) data.
+# Multiple Myeloma Burden Transition in Europe
+Reproducible analysis pipeline to examine the changing burden of multiple myeloma in Europe, with a focus on the shift from fatal to non-fatal burden and regional inequality.
+The primary analysis uses Global Burden of Disease (GBD) estimates. GLOBOCAN 2022 and European Cancer Information System (ECIS) data are used for external benchmarking and triangulation.
 
 # Aim
-This project examines whether Europe has experienced an unequal transition in multiple myeloma burden between 2000 and 2022, moving away from predominantly fatal burden toward a more chronic burden.
-
-The main analysis involves age-standardised GBD estimates for incidence, prevalence, deaths, DALY, YLL, and YLD. External data sources are used to strengthen interpretation:
+We examined whether Europe has experienced an unequal transition in multiple myeloma burden between 2000 and 2022, moving from predominantly premature-mortality burden toward a greater relative contribution of non-fatal, survivorship-associated burden.
+The main analysis uses age-standardised GBD estimates for incidence, prevalence, deaths, disability-adjusted life-years (DALYs), years of life lost (YLLs), and years lived with disability (YLDs). External data sources are used to strengthen interpretation:
 - GLOBOCAN 2022 for cross-sectional benchmarking of incidence and mortality
-- ECIS prevalence 2020 for validation of the non-fatal burden signal
-- ECIS historical registry data for selected-country trend visualisation and registry-based sensitivity support
+- ECIS prevalence 2020 for external triangulation of the non-fatal burden signal
+- ECIS historical registry data for selected-country trend visualisation and registry-based contextual support
 
-# Analytical concept
-The summary metric is the **Fatal-to-chronic burden ratio** = "YLL rate/YLD rate", with lower values indicating a shift away from fatal burden and towards chronic-related burden.
-Additional analysis include:
+# Analysis
+The main summary metric is the **YLL/YLD ratio**, calculated as:
+`age standardised YLL rate/age standardised YLD rate`
+This ratio is interpreted as a fatal-to-non-fatal burden ratio. Lower values indicate a smaller relative contribution of premature mortality compared with disability-related burden. The ratio is interpreted together with YLL rates, YLD rates, DALYs, prevalence, mortality, and external registry-based sources; it is not interpreted as a direct measure of survival or chronicity in isolation.
+
+Additional analyses include:
 - YLD share of disability-adjusted life-years
-- Mortality-to-incidence ratio
-- Incidence and mortality benchmarking across sources
-- External validation of non-fatal burden using ECIS prevalence
+- mortality-to-incidence ratio
+- incidence and mortality benchmarking across sources
+- external triangulation of non-fatal burden using ECIS prevalence
 
 # Data sources
-
 This project uses publicly available data sources. Raw source files are not redistributed when users are expected to obtain them directly from the original provider. Processed analysis-ready datasets are provided to support reproducibility of the analyses and figures.
 
 ## 1. Global Burden of Disease Study
-
 Used for the primary longitudinal analysis.
-
 Data type:
+
 - age-standardised rates
 - all-age numbers
 - years 2000–2022
@@ -45,23 +46,18 @@ Processing scripts:
 
 ## 2. GLOBOCAN 2022
 Used for cross-sectional benchmarking of incidence and mortality in 2022.
-
 Role in analysis:
+
 - comparison of country-level incidence and mortality estimates against GBD
 - external plausibility check of the fatal burden signal
 
 ## 3. European Cancer Information System
-Used for prevalence validation and selected registry-based historical context.
+Used for prevalence triangulation and selected registry-based historical context.
 
 Role in analysis:
-- validation of the non-fatal burden signal using prevalence estimates
+- external triangulation of the non-fatal burden signal using prevalence estimates
 - selected-country registry-based trend visualisation where available
 
-## Notes
-- Raw data are not included in this repository.
-- Processed data are provided for reproducibility.
-- Users should cite the original data providers when reusing or extending the analysis.
-- Country definitions and regional groupings are defined in `country_definitions.csv`.
 
 # Contact: Max Mendez-Lopez, Max.MendezLopez(at)h-och.ch
 Maintained by Max Mendez-Lopez.
