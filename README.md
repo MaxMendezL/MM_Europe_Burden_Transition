@@ -18,29 +18,50 @@ Additional analysis include:
 - External validation of non-fatal burden using ECIS prevalence
 
 # Data sources
-Original Data sources are provided here and must be downloaded separately. These are freely downloadable. 
 
-How to use: 
-## 1. GBD
-Used for the primary longitudinal analysis. 
-- age-standardised estimates
+This project uses publicly available data sources. Raw source files are not redistributed when users are expected to obtain them directly from the original provider. Processed analysis-ready datasets are provided to support reproducibility of the analyses and figures.
+
+## 1. Global Burden of Disease Study
+
+Used for the primary longitudinal analysis.
+
+Data type:
+- age-standardised rates
+- all-age numbers
 - years 2000–2022
 - sexes: both, male, female
 - measures: incidence, prevalence, deaths, disability-adjusted life-years, years of life lost, years lived with disability
-- metrics: number, rate
+- metrics: number and rate
+
+Role in analysis:
+- primary Europe-wide and country-level burden trajectories
+- regional comparisons
+- sex-stratified analyses
+- YLL:YLD ratio and YLD share of DALYs
+
+Processing scripts:
+- `scripts/01_import_gbd.R`
+- `scripts/03_prepare_analysis_dataset.R`
 
 ## 2. GLOBOCAN 2022
-Used for cross-sectional benchmarking of incidence and mortality (for the year 2022).
+Used for cross-sectional benchmarking of incidence and mortality in 2022.
 
-## 3. ECIS prevalence and historical registry data
-Used for prevalence validation. At the Time of Analysis, available Data was from the Year 2020. 
-Used for registry-based selected-country trend figures.
+Role in analysis:
+- comparison of country-level incidence and mortality estimates against GBD
+- external plausibility check of the fatal burden signal
 
+## 3. European Cancer Information System
+Used for prevalence validation and selected registry-based historical context.
+
+Role in analysis:
+- validation of the non-fatal burden signal using prevalence estimates
+- selected-country registry-based trend visualisation where available
 
 ## Notes
-- Raw data are not included in this repository, only processed Data.
-- The working interpretation of this project is that multiple myeloma burden in Europe is undergoing an unequal transition from fatal burden toward chronic burden, with important regional and country heterogeneity.
-- GBD provides the main comparable European time series. GLOBOCAN provides cross-sectional benchmarking. ECIS adds prevalence validation and registry-based historical context.
+- Raw data are not included in this repository.
+- Processed data are provided for reproducibility.
+- Users should cite the original data providers when reusing or extending the analysis.
+- Country definitions and regional groupings are defined in `country_definitions.csv`.
 
 # Contact: Max Mendez-Lopez, Max.MendezLopez(at)h-och.ch
 Maintained by Max Mendez-Lopez.
