@@ -3032,56 +3032,6 @@ p_s4_estimand_ratio <- ggplot2::ggplot(
     base_size = 10
   )
 
-p_s5_country_ratio <- country_change %>%
-  dplyr::mutate(
-    country =
-      forcats::fct_reorder(
-        country,
-        yll_yld_ratio_2022
-      )
-  ) %>%
-  ggplot2::ggplot() +
-  ggplot2::geom_segment(
-    ggplot2::aes(
-      x = yll_yld_ratio_2000,
-      xend = yll_yld_ratio_2022,
-      y = country,
-      yend = country
-    ),
-    colour = "grey70",
-    linewidth = 0.7
-  ) +
-  ggplot2::geom_point(
-    ggplot2::aes(
-      x = yll_yld_ratio_2000,
-      y = country
-    ),
-    colour = "grey40",
-    size = 1.8
-  ) +
-  ggplot2::geom_point(
-    ggplot2::aes(
-      x = yll_yld_ratio_2022,
-      y = country,
-      colour = region
-    ),
-    size = 2.2
-  ) +
-  ggplot2::scale_colour_manual(
-    values = region_colours,
-    name = NULL
-  ) +
-  ggplot2::labs(
-    x = "YLL:YLD ratio",
-    y = NULL
-  ) +
-  theme_mm(
-    base_size = 8.5
-  ) +
-  ggplot2::theme(
-    legend.position = "top"
-  )
-
 dispersion_long <- inequality_dispersion %>%
   tidyr::pivot_longer(
     cols = -year,
@@ -3491,6 +3441,30 @@ p_s17_comparator_components <- ggplot2::ggplot(
 # Save figures
 # ---
 
+obsolete_figure_files <- here::here(
+  "outputs",
+  "figures",
+  c(
+    "figure_s5_country_yll_yld_ratio_2000_2022.pdf",
+    "figure_s6_between_country_dispersion.pdf",
+    "figure_s7_sex_specific_yll_trajectories.pdf",
+    "figure_s8_sex_specific_yld_trajectories.pdf",
+    "figure_s9_leave_one_country_out_component_sensitivity.pdf",
+    "figure_s10_health_expenditure_influence_diagnostics.pdf",
+    "figure_s11_health_expenditure_leave_one_country_out.pdf",
+    "figure_s12_longitudinal_model_residuals.pdf",
+    "figure_s13_longitudinal_model_qq_plots.pdf",
+    "figure_s14_gbd_globocan_incidence_cross_source.pdf",
+    "figure_s15_gbd_globocan_mortality_cross_source.pdf",
+    "figure_s16_gbd_ecis_prevalence_cross_source.pdf",
+    "figure_s17_comparator_disease_components.pdf"
+  )
+)
+
+unlink(
+  obsolete_figure_files[file.exists(obsolete_figure_files)]
+)
+
 save_plot_pdf(
   fig1_main,
   "figure_1_yll_yld_and_yld_share_trajectories.pdf",
@@ -3548,66 +3522,66 @@ save_plot_pdf(
 )
 
 save_plot_pdf(
-  p_s5_country_ratio,
-  "figure_s5_country_yll_yld_ratio_2000_2022.pdf",
-  width = 7.5,
-  height = 10
-)
-
-save_plot_pdf(
   p_s6_dispersion,
-  "figure_s6_between_country_dispersion.pdf",
+  "figure_s5_between_country_dispersion_yll_yld_ratio.pdf",
   width = 7.5,
   height = 8
 )
 
 save_plot_pdf(
-  p_s7_sex_yll,
-  "figure_s7_sex_specific_yll_trajectories.pdf",
+  p_s17_comparator_components,
+  "figure_s6_comparator_disease_yll_yld_trajectories.pdf",
   width = 7.5,
-  height = 5
-)
-
-save_plot_pdf(
-  p_s8_sex_yld,
-  "figure_s8_sex_specific_yld_trajectories.pdf",
-  width = 7.5,
-  height = 5
-)
-
-save_plot_pdf(
-  p_s9_leave_one_out,
-  "figure_s9_leave_one_country_out_component_sensitivity.pdf",
-  width = 7.5,
-  height = 11
+  height = 7
 )
 
 save_plot_pdf(
   p_s10_health_influence,
-  "figure_s10_health_expenditure_influence_diagnostics.pdf",
+  "figure_s7_health_expenditure_influence_diagnostics.pdf",
   width = 7.5,
   height = 5
 )
 
 save_plot_pdf(
   p_s11_health_leave_one_out,
-  "figure_s11_health_expenditure_leave_one_country_out.pdf",
+  "figure_s8_health_expenditure_leave_one_country_out.pdf",
   width = 7.5,
   height = 8
 )
 
 save_plot_pdf(
+  p_s7_sex_yll,
+  "figure_s9_sex_specific_yll_trajectories.pdf",
+  width = 7.5,
+  height = 5
+)
+
+save_plot_pdf(
+  p_s8_sex_yld,
+  "figure_s10_sex_specific_yld_trajectories.pdf",
+  width = 7.5,
+  height = 5
+)
+
+save_plot_pdf(
   p_s12_model_residuals,
-  "figure_s12_longitudinal_model_residuals.pdf",
+  "figure_s11_longitudinal_model_residual_diagnostics.pdf",
   width = 7.5,
   height = 8
 )
 
 save_plot_pdf(
   p_s13_model_qq,
-  "figure_s13_longitudinal_model_qq_plots.pdf",
+  "figure_s12_longitudinal_model_qq_plots.pdf",
   width = 7.5,
   height = 8
+)
+
+save_plot_pdf(
+  p_s9_leave_one_out,
+  "figure_s13_leave_one_country_out_component_sensitivity.pdf",
+  width = 7.5,
+  height = 11
 )
 
 save_plot_pdf(
@@ -3631,16 +3605,33 @@ save_plot_pdf(
   height = 5
 )
 
-save_plot_pdf(
-  p_s17_comparator_components,
-  "figure_s17_comparator_disease_components.pdf",
-  width = 7.5,
-  height = 7
-)
-
 # ---
 # Save tables
 # ---
+
+obsolete_table_files <- here::here(
+  "outputs",
+  "tables",
+  c(
+    "table_s5_longitudinal_model_based_changes.csv",
+    "table_s6_longitudinal_model_fixed_effects.csv",
+    "table_s7_longitudinal_model_diagnostics.csv",
+    "table_s8_sex_specific_component_summary_2000_2022.csv",
+    "table_s9_health_expenditure_correlation_2022.csv",
+    "table_s10_health_expenditure_regression_results.csv",
+    "table_s11_health_expenditure_model_fit.csv",
+    "table_s12_health_expenditure_influence.csv",
+    "table_s13_health_expenditure_leave_one_country_out.csv",
+    "table_s14_nominal_health_expenditure_sensitivity.csv",
+    "table_s15_gdp_ppp_sensitivity.csv",
+    "table_s16_external_source_comparison_statistics.csv",
+    "table_s17_comparator_disease_summary_2000_2022.csv"
+  )
+)
+
+unlink(
+  obsolete_table_files[file.exists(obsolete_table_files)]
+)
 
 write_table(
   europe_equal_country,
@@ -3653,88 +3644,8 @@ write_table(
 )
 
 write_table(
-  table_s2_european_burden_estimates_2000_2022,
-  "table_s2_european_burden_estimates_2000_2022.csv"
-)
-
-write_table(
-  regional_endpoint_summary,
-  "table_s3_regional_yll_yld_summary_2000_2022.csv"
-)
-
-write_table(
-  country_change,
-  "table_s4_country_component_changes_2000_2022.csv"
-)
-
-write_table(
   country_pattern_counts,
   "table_country_component_pattern_counts.csv"
-)
-
-write_table(
-  model_change_summary,
-  "table_s5_longitudinal_model_based_changes.csv"
-)
-
-write_table(
-  model_fixed_effects,
-  "table_s6_longitudinal_model_fixed_effects.csv"
-)
-
-write_table(
-  model_diagnostics,
-  "table_s7_longitudinal_model_diagnostics.csv"
-)
-
-write_table(
-  sex_endpoint_summary,
-  "table_s8_sex_specific_component_summary_2000_2022.csv"
-)
-
-write_table(
-  health_exp_correlation_2022,
-  "table_s9_health_expenditure_correlation_2022.csv"
-)
-
-write_table(
-  health_exp_regression_results,
-  "table_s10_health_expenditure_regression_results.csv"
-)
-
-write_table(
-  health_exp_model_fit,
-  "table_s11_health_expenditure_model_fit.csv"
-)
-
-write_table(
-  health_exp_influence,
-  "table_s12_health_expenditure_influence.csv"
-)
-
-write_table(
-  health_exp_leave_one_out,
-  "table_s13_health_expenditure_leave_one_country_out.csv"
-)
-
-write_table(
-  nominal_health_exp_sensitivity_results,
-  "table_s14_nominal_health_expenditure_sensitivity.csv"
-)
-
-write_table(
-  gdp_sensitivity_results,
-  "table_s15_gdp_ppp_sensitivity.csv"
-)
-
-write_table(
-  external_source_comparison_statistics,
-  "table_s16_external_source_comparison_statistics.csv"
-)
-
-write_table(
-  comparator_summary_2000_2022,
-  "table_s17_comparator_disease_summary_2000_2022.csv"
 )
 
 write_table(
@@ -3772,6 +3683,86 @@ write_table(
   "table_gbd_ecis_prevalence_cross_source_data.csv"
 )
 
+write_table(
+  table_s2_european_burden_estimates_2000_2022,
+  "table_s2_european_burden_estimates_2000_2022.csv"
+)
+
+write_table(
+  regional_endpoint_summary,
+  "table_s3_regional_yll_yld_summary_2000_2022.csv"
+)
+
+write_table(
+  country_change,
+  "table_s4_country_component_changes_2000_2022.csv"
+)
+
+write_table(
+  comparator_summary_2000_2022,
+  "table_s5_comparator_disease_burden_summary_2000_2022.csv"
+)
+
+write_table(
+  health_exp_correlation_2022,
+  "table_s6_health_expenditure_correlations_2022.csv"
+)
+
+write_table(
+  health_exp_regression_results,
+  "table_s7_health_expenditure_regression_results_2022.csv"
+)
+
+write_table(
+  health_exp_model_fit,
+  "table_s8_health_expenditure_model_fit.csv"
+)
+
+write_table(
+  health_exp_influence,
+  "table_s9_health_expenditure_influence_diagnostics.csv"
+)
+
+write_table(
+  health_exp_leave_one_out,
+  "table_s10_health_expenditure_leave_one_country_out.csv"
+)
+
+write_table(
+  nominal_health_exp_sensitivity_results,
+  "table_s11_nominal_health_expenditure_sensitivity.csv"
+)
+
+write_table(
+  gdp_sensitivity_results,
+  "table_s12_gdp_per_capita_ppp_sensitivity.csv"
+)
+
+write_table(
+  sex_endpoint_summary,
+  "table_s13_sex_specific_component_summary_2000_2022.csv"
+)
+
+write_table(
+  model_change_summary,
+  "table_s14_longitudinal_model_based_changes.csv"
+)
+
+write_table(
+  model_fixed_effects,
+  "table_s15_longitudinal_mixed_model_fixed_effects.csv"
+)
+
+write_table(
+  model_diagnostics,
+  "table_s16_longitudinal_model_diagnostics.csv"
+)
+
+write_table(
+  external_source_comparison_statistics,
+  "table_s17_cross_source_comparison_statistics.csv"
+)
+
 # ---
 # Run log
 # ---
@@ -3783,71 +3774,31 @@ write_run_log(
       "Rows in analysis master: ",
       nrow(df_all)
     ),
-    
     paste0(
       "Countries in primary both-sex analysis: ",
       expected_n_primary_countries
     ),
-    
     paste0(
       "Countries in 2022 PPP health-expenditure analysis: ",
       nrow(health_exp_2022)
     ),
-    
-    paste0(
-      "Equal-country and population-weighted estimands created: Yes"
-    ),
-    
-    paste0(
-      "Primary burden components: yll_rate and yld_rate"
-    ),
-    
-    paste0(
-      "Key secondary composition measure: yld_share_dalys"
-    ),
-    
-    paste0(
-      "Secondary ratio measure: yll_yld_ratio"
-    ),
-    
-    paste0(
-      "Nonlinear spline models with country-sex random intercepts and AR(1) fitted: Yes"
-    ),
-    
-    paste0(
-      "Approximate simulated ratio uncertainty removed: Yes"
-    ),
-    
-    paste0(
-      "Subjective country transition typology removed: Yes"
-    ),
-    
-    paste0(
-      "Therapy-era slope analysis removed: Yes"
-    ),
-    
-    paste0(
-      "Conventional SII/RII analysis removed from primary script: Yes"
-    ),
-    
-    paste0(
-      "External-source analyses renamed and expanded: Yes"
-    )
+    "Equal-country and population-weighted estimands created: Yes",
+    "Primary burden components: yll_rate and yld_rate",
+    "Key secondary composition measure: yld_share_dalys",
+    "Secondary ratio measure: yll_yld_ratio",
+    "Nonlinear spline models with country-sex random intercepts and AR(1) fitted: Yes",
+    "Approximate simulated ratio uncertainty removed: Yes",
+    "Subjective country transition typology removed: Yes",
+    "Therapy-era slope analysis removed: Yes",
+    "Conventional SII/RII analysis removed from primary script: Yes",
+    "External-source analyses renamed and expanded: Yes",
+    "Supplementary figures and tables reordered to match manuscript Results sequence: Yes",
+    "Old Supplementary Figure S5 country-ratio dumbbell moved into main Figure 2D: Yes"
   )
 )
 
-message(
-  "Main analysis completed."
-)
-
-message(
-  "Primary figures and supplementary figures saved."
-)
-
-message(
-  "YLL and YLD are the co-primary analytical outcomes."
-)
-
-message(
-  "PPP-adjusted health expenditure is the primary economic exposure."
-)
+message("Main analysis completed.")
+message("Primary figures and supplementary figures saved in manuscript order.")
+message("Supplementary Figure S5 country-ratio dumbbell removed; content is now main Figure 2D.")
+message("YLL and YLD are the co-primary analytical outcomes.")
+message("PPP-adjusted health expenditure is the primary economic exposure.")
