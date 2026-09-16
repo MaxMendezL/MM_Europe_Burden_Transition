@@ -18,3 +18,5 @@ data_clean/*.rds
 *.zip
 .DS_Store
 presentation/
+.RDataTmp
+**/.DS_Store
