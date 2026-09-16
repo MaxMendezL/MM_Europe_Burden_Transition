@@ -1,7 +1,11 @@
 # Changelog
 
+## 2026-09-16
+- Repository reorganisation.
+- First HTML draft.
+
 ## 2026-08-25
-- Added documentation for data provenance and reproducibility.
+- Added documentation for reproducibility.
 - Added country definition file for harmonised European regional classification.
 - Updated README to clarify project aim, analytical concept, and external validation sources.
 - Documented the role of GBD, GLOBOCAN, and ECIS data sources.
