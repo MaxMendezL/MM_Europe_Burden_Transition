@@ -1,0 +1,413 @@
+---
+title: "Multiple Myeloma Burden Transition in Europe"
+subtitle: "Reproducibility report"
+author: "Max Mendez-Lopez"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-tools: true
+    embed-resources: true
+    theme: cosmo
+execute:
+  warning: false
+  message: false
+---
+
+# Overview
+
+This report provides a transparent, versioned summary of the reproducible analysis pipeline for the study of multiple myeloma burden in Europe between 2000 and 2022.
+
+The primary analysis uses Global Burden of Disease estimates. GLOBOCAN 2022 and European Cancer Information System data are used for cross-source benchmarking and triangulation.
+
+The report is intentionally selective. It surfaces stable analytical outputs and core audit checks while avoiding duplication of every exploratory or manuscript-development output.
+
+# Analytical framework
+
+The co-primary burden components are:
+
+- age-standardised years of life lost (YLL) rate
+- age-standardised years lived with disability (YLD) rate
+
+The key secondary composition measure is the YLD share of DALYs.
+
+The YLL:YLD ratio is retained as a secondary summary measure of burden composition. It is interpreted alongside its component measures and is not treated as a direct measure of survival, chronicity, access to care, or health-system performance in isolation.
+
+# Setup
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(readr)
+library(janitor)
+library(knitr)
+library(here)
+```
+
+```{r}
+options(
+  dplyr.summarise.inform = FALSE,
+  scipen = 999
+)
+```
+
+# File paths
+
+```{r}
+path_analysis_master <- here::here(
+  "data_clean",
+  "analysis_master_mm_europe_2000_2022.csv"
+)
+
+path_country_definitions <- here::here(
+  "data_clean",
+  "country_definitions.csv"
+)
+
+path_equal_country <- here::here(
+  "outputs",
+  "tables",
+  "table_europe_equal_country_trends.csv"
+)
+
+path_regional <- here::here(
+  "outputs",
+  "tables",
+  "table_s3_regional_yll_yld_summary_2000_2022.csv"
+)
+
+path_country_patterns <- here::here(
+  "outputs",
+  "tables",
+  "table_country_component_pattern_counts.csv"
+)
+
+path_health_correlation <- here::here(
+  "outputs",
+  "tables",
+  "table_s9_health_expenditure_correlation_2022.csv"
+)
+
+path_external_sources <- here::here(
+  "outputs",
+  "tables",
+  "table_s16_external_source_comparison_statistics.csv"
+)
+
+path_comparators <- here::here(
+  "outputs",
+  "tables",
+  "table_s17_comparator_disease_summary_2000_2022.csv"
+)
+```
+
+# Load core data
+
+```{r}
+analysis_master <- readr::read_csv(
+  path_analysis_master,
+  show_col_types = FALSE
+) %>%
+  janitor::clean_names()
+
+country_definitions <- readr::read_csv(
+  path_country_definitions,
+  show_col_types = FALSE
+) %>%
+  janitor::clean_names()
+```
+
+# Analysis cohort audit
+
+The primary descriptive analysis is based on both-sex, country-level observations with an assigned European region. Country counts are therefore derived from the same analytical subset used by the main analysis rather than from all labels present anywhere in the master dataset.
+
+```{r}
+analysis_primary <- analysis_master %>%
+  dplyr::filter(
+    sex == "Both",
+    year %in% 2000:2022,
+    !is.na(region)
+  ) %>%
+  dplyr::distinct()
+
+primary_country_count_2022 <- analysis_primary %>%
+  dplyr::filter(year == 2022) %>%
+  dplyr::summarise(
+    n = dplyr::n_distinct(iso3)
+  ) %>%
+  dplyr::pull(n)
+
+all_country_count <- analysis_master %>%
+  dplyr::summarise(
+    n = dplyr::n_distinct(iso3)
+  ) %>%
+  dplyr::pull(n)
+
+analysis_audit <- tibble::tibble(
+  Check = c(
+    "Rows in analysis master",
+    "Distinct ISO3 codes anywhere in analysis master",
+    "Countries in primary both-sex analysis in 2022",
+    "First analysis year",
+    "Last analysis year"
+  ),
+  Value = c(
+    nrow(analysis_master),
+    all_country_count,
+    primary_country_count_2022,
+    min(analysis_primary$year, na.rm = TRUE),
+    max(analysis_primary$year, na.rm = TRUE)
+  )
+)
+
+analysis_audit %>%
+  knitr::kable()
+```
+
+The primary both-sex analytical cohort contains **`r primary_country_count_2022` countries**.
+
+## Country definitions
+
+```{r}
+country_definitions %>%
+  dplyr::arrange(
+    dplyr::across(
+      dplyr::any_of(c("region", "country", "iso3"))
+    )
+  ) %>%
+  knitr::kable()
+```
+
+# Europe-wide burden trajectory
+
+```{r}
+if (file.exists(path_equal_country)) {
+  europe_equal_country <- readr::read_csv(
+    path_equal_country,
+    show_col_types = FALSE
+  ) %>%
+    janitor::clean_names()
+
+  europe_endpoints <- europe_equal_country %>%
+    dplyr::filter(year %in% c(2000, 2022)) %>%
+    dplyr::select(
+      year,
+      n_countries,
+      yll_rate,
+      yld_rate,
+      mean_country_yld_share,
+      mean_country_yll_yld_ratio
+    )
+
+  europe_endpoints %>%
+    dplyr::mutate(
+      mean_country_yld_share =
+        scales::percent(
+          mean_country_yld_share,
+          accuracy = 0.01
+        )
+    ) %>%
+    knitr::kable(
+      digits = 2,
+      col.names = c(
+        "Year",
+        "Countries",
+        "YLL rate",
+        "YLD rate",
+        "Mean country YLD share of DALYs",
+        "Mean country YLL:YLD ratio"
+      )
+    )
+} else {
+  cat("Europe-wide trend table not yet available in outputs/tables.")
+}
+```
+
+The Europe-wide summary should be interpreted through the underlying YLL and YLD trajectories first, with YLD share and the YLL:YLD ratio used to describe changes in burden composition.
+
+# Regional heterogeneity
+
+```{r}
+if (file.exists(path_regional)) {
+  regional_summary <- readr::read_csv(
+    path_regional,
+    show_col_types = FALSE
+  ) %>%
+    janitor::clean_names()
+
+  regional_summary %>%
+    dplyr::select(
+      dplyr::any_of(
+        c(
+          "region",
+          "n_countries_2022",
+          "yll_rate_2000",
+          "yll_rate_2022",
+          "yld_rate_2000",
+          "yld_rate_2022",
+          "mean_country_yll_yld_ratio_2000",
+          "mean_country_yll_yld_ratio_2022"
+        )
+      )
+    ) %>%
+    knitr::kable(
+      digits = 2
+    )
+} else {
+  cat("Regional summary table not yet available in outputs/tables.")
+}
+```
+
+Regional summaries are descriptive. Differences in the YLL:YLD ratio are interpreted in conjunction with the underlying YLL and YLD rates rather than as direct measures of regional health-system performance.
+
+# Country-level component pathways
+
+```{r}
+if (file.exists(path_country_patterns)) {
+  country_patterns <- readr::read_csv(
+    path_country_patterns,
+    show_col_types = FALSE
+  ) %>%
+    janitor::clean_names()
+
+  country_patterns %>%
+    dplyr::mutate(
+      percent_countries =
+        round(percent_countries, 1)
+    ) %>%
+    knitr::kable(
+      col.names = c(
+        "Component pattern",
+        "Countries",
+        "Percent"
+      )
+    )
+} else {
+  cat("Country component-pattern table not yet available in outputs/tables.")
+}
+```
+
+These pathways show why a falling YLL:YLD ratio cannot be interpreted in isolation: countries can reach a lower ratio through different combinations of change in fatal and non-fatal burden.
+
+# External-source benchmarking
+
+```{r}
+if (file.exists(path_external_sources)) {
+  external_source_summary <- readr::read_csv(
+    path_external_sources,
+    show_col_types = FALSE
+  ) %>%
+    janitor::clean_names()
+
+  external_source_summary %>%
+    dplyr::select(
+      dplyr::any_of(
+        c(
+          "source_pair",
+          "metric",
+          "n_countries",
+          "pearson_r",
+          "spearman_rho",
+          "mean_difference",
+          "median_absolute_difference",
+          "median_ratio"
+        )
+      )
+    ) %>%
+    knitr::kable(
+      digits = 3
+    )
+} else {
+  cat("External-source comparison table not yet available in outputs/tables.")
+}
+```
+
+These analyses are cross-source comparisons and triangulation, not formal validation of one source by another.
+
+# Health-expenditure context
+
+```{r}
+if (file.exists(path_health_correlation)) {
+  health_correlation <- readr::read_csv(
+    path_health_correlation,
+    show_col_types = FALSE
+  ) %>%
+    janitor::clean_names()
+
+  health_correlation %>%
+    knitr::kable(
+      digits = 3
+    )
+} else {
+  cat("Health-expenditure correlation table not yet available in outputs/tables.")
+}
+```
+
+The health-expenditure analysis is ecological and descriptive. Associations are not interpreted causally.
+
+# Comparator diseases
+
+```{r}
+if (file.exists(path_comparators)) {
+  comparator_summary <- readr::read_csv(
+    path_comparators,
+    show_col_types = FALSE
+  ) %>%
+    janitor::clean_names()
+
+  comparator_summary %>%
+    dplyr::select(
+      dplyr::any_of(
+        c(
+          "cause",
+          "n_countries_2000",
+          "n_countries_2022",
+          "yll_rate_2000",
+          "yll_rate_2022",
+          "yld_rate_2000",
+          "yld_rate_2022",
+          "yll_yld_ratio_2000",
+          "yll_yld_ratio_2022",
+          "yld_share_dalys_2000",
+          "yld_share_dalys_2022"
+        )
+      )
+    ) %>%
+    knitr::kable(
+      digits = 2
+    )
+} else {
+  cat("Comparator-disease summary table not yet available in outputs/tables.")
+}
+```
+
+Comparator diseases are included to contextualise whether observed burden-composition changes are specific to multiple myeloma or reflect broader disease patterns.
+
+# Reproducibility status
+
+At the current stage, this report exposes the following stable layers:
+
+- analytical cohort audit
+- Europe-wide equal-country summaries
+- regional summaries
+- country-level component pathways
+- cross-source comparisons
+- health-expenditure context
+- comparator-disease context
+
+The full analysis pipeline also produces model diagnostics, sensitivity analyses, leave-one-country-out analyses, population-weighted estimates, and manuscript figures. These remain available through the analysis scripts and generated output tables but are not all duplicated in this report.
+
+# Repository provenance
+
+Raw source files are not redistributed in this repository. Processed analysis-ready datasets, analysis scripts, output tables, and methodological documentation are retained to support reproducibility.
+
+This HTML should be interpreted as a versioned research record rather than as a substitute for the final manuscript or its supplementary appendix.
+
+# Session information
+
+```{r}
+sessionInfo()
+```
