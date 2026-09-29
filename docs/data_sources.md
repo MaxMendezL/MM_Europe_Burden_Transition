@@ -1,9 +1,7 @@
 # Data sources
-
 This project uses publicly available epidemiological and contextual data sources. Raw source files are not redistributed when users are expected to obtain them directly from the original provider. Processed analysis-ready datasets are provided to support reproducibility of the analyses and figures.
 
 ## Global Burden of Disease Study
-
 Used for the primary longitudinal analysis of multiple myeloma burden in Europe between 2000 and 2022.
 
 Data used:
@@ -25,7 +23,6 @@ Role in analysis:
 - YLD share of DALYs
 
 ## GLOBOCAN 2022
-
 Used for cross-sectional benchmarking of incidence and mortality estimates in 2022.
 
 Role in analysis:
@@ -35,7 +32,6 @@ Role in analysis:
 - external plausibility check of the fatal burden signal
 
 ## European Cancer Information System
-
 Used for prevalence triangulation and selected registry-based historical context.
 
 Role in analysis:
@@ -45,9 +41,7 @@ Role in analysis:
 - selected-country historical registry-based trend visualisation
 
 ## World Bank contextual indicators
-
 Used for country-level contextual analyses involving health expenditure and related system-level indicators.
 
 ## Notes
-
-Raw data should be obtained from the original providers. Users should cite the original data providers when reusing, extending, or interpreting this analysis.
+Raw data should be obtained from the original providers.
