@@ -269,12 +269,13 @@ extract_endpoint_row <- function(
     measure_name,
     estimand_name
 ) {
-  data %>%
-    dplyr::filter(
-      measure == measure_name,
-      estimand == estimand_name
-    ) %>%
-    dplyr::slice(1)
+  selected <- data %>%
+    dplyr::filter(measure == measure_name, estimand == estimand_name)
+  if (nrow(selected) != 1L) {
+    stop("Expected one endpoint row for '", measure_name, "' / '",
+         estimand_name, "'; found ", nrow(selected), call. = FALSE)
+  }
+  selected
 }
 
 
@@ -379,7 +380,7 @@ path_model_change <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s5_longitudinal_model_based_changes.csv"
+      "table_s14_longitudinal_model_based_changes.csv"
     )
   ),
   required = TRUE,
@@ -392,7 +393,7 @@ path_model_fixed <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s6_longitudinal_model_fixed_effects.csv"
+      "table_s15_longitudinal_mixed_model_fixed_effects.csv"
     )
   ),
   required = TRUE,
@@ -405,7 +406,7 @@ path_model_diagnostics <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s7_longitudinal_model_diagnostics.csv"
+      "table_s16_longitudinal_model_diagnostics.csv"
     )
   ),
   required = TRUE,
@@ -418,7 +419,7 @@ path_sex <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s8_sex_specific_component_summary_2000_2022.csv"
+      "table_s13_sex_specific_component_summary_2000_2022.csv"
     )
   ),
   required = FALSE,
@@ -431,7 +432,7 @@ path_health_corr <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s9_health_expenditure_correlation_2022.csv"
+      "table_s6_health_expenditure_correlations_2022.csv"
     )
   ),
   required = TRUE,
@@ -444,7 +445,7 @@ path_health_regression <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s10_health_expenditure_regression_results.csv"
+      "table_s7_health_expenditure_regression_results_2022.csv"
     )
   ),
   required = TRUE,
@@ -457,7 +458,7 @@ path_health_fit <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s11_health_expenditure_model_fit.csv"
+      "table_s8_health_expenditure_model_fit.csv"
     )
   ),
   required = TRUE,
@@ -470,7 +471,7 @@ path_health_leave_one_out <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s13_health_expenditure_leave_one_country_out.csv"
+      "table_s10_health_expenditure_leave_one_country_out.csv"
     )
   ),
   required = FALSE,
@@ -483,7 +484,7 @@ path_nominal_sensitivity <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s14_nominal_health_expenditure_sensitivity.csv"
+      "table_s11_nominal_health_expenditure_sensitivity.csv"
     )
   ),
   required = FALSE,
@@ -496,7 +497,7 @@ path_gdp_sensitivity <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s15_gdp_ppp_sensitivity.csv"
+      "table_s12_gdp_per_capita_ppp_sensitivity.csv"
     )
   ),
   required = FALSE,
@@ -509,7 +510,7 @@ path_external <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s16_external_source_comparison_statistics.csv"
+      "table_s17_cross_source_comparison_statistics.csv"
     )
   ),
   required = TRUE,
@@ -522,7 +523,7 @@ path_comparator <- first_existing_path(
     here::here(
       "outputs",
       "tables",
-      "table_s17_comparator_disease_summary_2000_2022.csv"
+      "table_s5_comparator_disease_burden_summary_2000_2022.csv"
     )
   ),
   required = FALSE,
@@ -792,7 +793,7 @@ weighted_yld_share <- extract_endpoint_row(
 
 weighted_ratio <- extract_endpoint_row(
   endpoint_summary,
-  "Aggregate YLL:YLD ratio",
+  "Ratio of population-weighted mean country rates",
   "Population-weighted"
 )
 
@@ -1595,7 +1596,7 @@ key_numbers_tidy <- dplyr::bind_rows(
   add_key(
     "EU_WEIGHTED_RATIO_2022",
     "Estimand sensitivity",
-    "Population-weighted aggregate YLL:YLD ratio in 2022",
+    "Ratio of population-weighted mean country YLL and YLD rates in 2022",
     pull_first(
       weighted_ratio,
       "value_2022"
@@ -1991,6 +1992,8 @@ key_numbers_tidy <- dplyr::bind_rows(
 # Add model-based regional changes
 # ---
 
+require_columns(model_change, c("covariance_review_required", "inference_status"),
+                "model change table")
 model_key_rows <- model_change %>%
   dplyr::mutate(
     claim_id = paste0(
@@ -2030,7 +2033,7 @@ model_key_rows <- model_change %>%
     unit = "%",
     
     estimand =
-      "Nonlinear mixed model with AR(1) residual correlation",
+      "Log-scale linear mixed-effects spline model with AR(1) residual correlation",
     
     analysis_population =
       "Sex-specific annual GBD estimates",
@@ -2038,8 +2041,9 @@ model_key_rows <- model_change %>%
     source_table =
       basename(path_model_change),
     
-    interpretation =
-      "Model-based proportional change between 2000 and 2022"
+    interpretation = paste0("Model-based proportional change between 2000 and 2022. ",
+      inference_status, ". The sex term imposes a common proportional time trend. ",
+      "Intervals are conditional on GBD point estimates")
   ) %>%
   dplyr::select(
     claim_id,
@@ -2441,7 +2445,14 @@ key_numbers_wide <- key_numbers_tidy %>%
 # Manuscript claim audit
 # ---
 
+model_claim_status <- model_key_rows %>%
+  dplyr::transmute(claim_id,
+    model_status = ifelse(model_change$covariance_review_required,
+      model_change$inference_status,
+      "Model diagnostics still require author review. Intervals are conditional on GBD point estimates"))
+
 manuscript_claim_audit <- key_numbers_tidy %>%
+  dplyr::left_join(model_claim_status, by = "claim_id") %>%
   dplyr::mutate(
     rounded_value_1dp =
       round(
@@ -2462,7 +2473,7 @@ manuscript_claim_audit <- key_numbers_tidy %>%
       ),
     
     manuscript_status =
-      "Available for manuscript use after author verification"
+      dplyr::coalesce(model_status, "Available for manuscript use after author verification")
   ) %>%
   dplyr::select(
     claim_id,

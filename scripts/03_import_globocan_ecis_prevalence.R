@@ -214,16 +214,10 @@ globocan_country_coverage <- country_dictionary %>%
 
 
 ### ECIS 2020 prevalence
-ecis_root <- dplyr::case_when(
-  fs::dir_exists(here::here("data_raw", "ecis")) ~ here::here("data_raw", "ecis"),
-  fs::dir_exists(here::here("data_raw", "ECIS")) ~ here::here("data_raw", "ECIS"),
-  TRUE ~ NA_character_)
-
-if (is.na(ecis_root)) {
-  stop("No ECIS directory found. Expected data_raw/ecis/ or data_raw/ECIS/.", call. = FALSE)
-}
-
-ecis_candidates <- fs::dir_ls( path = ecis_root, recurse = TRUE, type = "file", regexp = "\\.csv$")
+ecis_roots <- here::here("data_raw", c("ecis", "ECIS"))
+ecis_roots <- ecis_roots[fs::dir_exists(ecis_roots)]
+ecis_candidates <- unlist(lapply(ecis_roots, function(root)
+  as.character(fs::dir_ls(root, recurse = TRUE, type = "file", regexp = "\\.csv$"))), use.names = FALSE)
 
 ecis_candidates <- ecis_candidates[
   stringr::str_detect(basename(ecis_candidates),stringr::regex("prevalence.*country|prevalence_estimates_by_country_summary_table",
@@ -233,14 +227,10 @@ if (length(ecis_candidates) == 0) {
   stop("No ECIS prevalence CSV found inside data_raw/ecis/ or data_raw/ECIS/.", call. = FALSE)
 }
 
-summary_candidates <- ecis_candidates[
-  stringr::str_detect(basename(ecis_candidates),stringr::regex("summary_table", ignore_case = TRUE))]
-
-path_ecis <- if (length(summary_candidates) > 0) {
-  summary_candidates[[1]]
-} else {
-  ecis_candidates[[1]]
-}
+ecis_explicit <- Sys.getenv("MM_ECIS_FILE", source_metadata$ecis$file)
+path_ecis <- select_input_file(ecis_candidates, explicit = ecis_explicit, label = "ECIS prevalence export")
+check_source_metadata(source_metadata, "ecis")
+record_input(path_ecis, "ECIS prevalence", source_metadata$ecis[setdiff(names(source_metadata$ecis), "file")])
 
 ecis_file_log <- tibble::tibble(source = "ECIS 2020 prevalence", dataset = "prevalence_2020", path = path_ecis, file_exists = file.exists(path_ecis))
 
@@ -248,9 +238,16 @@ if (!file.exists(path_ecis)) {
   stop("Selected ECIS prevalence file does not exist: ", path_ecis, call. = FALSE)
 }
 
-ecis_raw <- readr::read_csv(path_ecis, skip = 2,show_col_types = FALSE) %>% janitor::clean_names()
+source(here::here("R", "raw_source_reconciliation.R"))
+ecis_raw <- read_ecis_summary(path_ecis)
 
 ecis_country_raw <- pick_first_existing(ecis_raw,c("country", "label"),"ECIS raw")
+
+ecis_mapping_audit <- audit_country_mapping(as.character(ecis_country_raw),
+  standardise_country_names(ecis_country_raw), country_dictionary)
+write_table(ecis_mapping_audit, "ecis_country_mapping_audit.csv")
+if (any(!ecis_mapping_audit$retained_in_national_comparison))
+  warning("Some ECIS country labels were excluded. See ecis_country_mapping_audit.csv for the original labels.", call. = FALSE)
 
 ecis_cases_raw <- pick_first_existing(ecis_raw,c("cumulative_number_of_prevalent_cases", "prevalent_cases"),"ECIS raw")
 
@@ -279,6 +276,30 @@ ecis_prevalence_2020 <- tibble::tibble(
   dplyr::mutate(year = 2020L,sex = "Both",source = "ECIS 2020") %>%
   dplyr::select(iso3, country, region, sex, year, prevalence_cases, prevalence_per_100000, prevalence_asr,population,source) %>%
   dplyr::arrange(region, country)
+
+uk_result <- aggregate_ecis_uk(ecis_raw, ecis_prevalence_2020, country_dictionary)
+ecis_prevalence_2020 <- uk_result$data %>% dplyr::arrange(region, country)
+write_table(uk_result$components, "ecis_uk_constituent_source_rows.csv")
+ecis_mapping_audit$included_in_uk_count_aggregate <-
+  ecis_mapping_audit$original_country %in% uk_result$components$country &
+  "GBR" %in% ecis_prevalence_2020$iso3
+included <- ecis_mapping_audit$included_in_uk_count_aggregate
+ecis_mapping_audit$mapping_status[included] <-
+  "Cases and populations included in UK aggregate; national age-standardised rate unavailable"
+write_table(ecis_mapping_audit, "ecis_country_mapping_audit.csv")
+
+
+ecis_prevalence_2020 <- ecis_prevalence_2020 %>% dplyr::mutate(
+  prevalence_per_100000_reported = dplyr::if_else(iso3 == "GBR", NA_real_, prevalence_per_100000),
+  crude_rate_recalculated = 1e5 * prevalence_cases / population,
+  crude_rate_difference = crude_rate_recalculated - prevalence_per_100000_reported,
+  crude_rate_outside_rounding = !is.na(crude_rate_difference) &
+    abs(crude_rate_difference) > 0.05 + 0.5 * 1e5 / population,
+  prevalence_per_100000 = dplyr::if_else(!is.na(crude_rate_recalculated),
+    crude_rate_recalculated, prevalence_per_100000))
+write_table(ecis_prevalence_2020 %>% dplyr::select(iso3, country, prevalence_cases, population,
+  prevalence_per_100000_reported, crude_rate_recalculated, crude_rate_difference,
+  crude_rate_outside_rounding), "ecis_crude_rate_reconciliation.csv")
 
 if (nrow(ecis_prevalence_2020) == 0) {
   stop("ecis_prevalence_2020 has 0 rows", call. = FALSE)

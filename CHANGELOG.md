@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-10-26
+- Improved GBD country coverage, ECIS import and count handling, weighting comparisons, and modelled endpoint intervals.
+- Updated figures and tables.
+- Added period comparisons, expenditure-component and expenditure-group analyses, country-clustered sensitivity analyses, and Nordic duration-specific prevalence.
+- Documented the additional sources and running instructions.
+
 ## 2026-09-16
 - Repository reorganisation.
 - First HTML draft.

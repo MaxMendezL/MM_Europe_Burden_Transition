@@ -13,6 +13,17 @@ path_gbd <- find_first_file(c(
 gbd_raw <- readr::read_csv(path_gbd, show_col_types = FALSE) %>%
   janitor::clean_names()
 
+# Restore omitted countries only after overlapping estimates and bounds agree.
+source(here::here("R", "raw_source_reconciliation.R"))
+supplement_path <- source_metadata$gbd$supplementary_file
+if (!is.null(supplement_path) && nzchar(supplement_path)) {
+  supplement <- readr::read_csv(supplement_path, show_col_types = FALSE) %>% janitor::clean_names()
+  reconciled <- reconcile_gbd_exports(gbd_raw, supplement, country_dictionary$country)
+  gbd_raw <- reconciled$data
+  record_input(supplement_path, "GBD supplementary country restoration", source_metadata$gbd)
+  write_table(reconciled$summary, "gbd_export_reconciliation.csv")
+}
+
 message("Using GBD file: ", path_gbd)
 message("GBD raw rows: ", nrow(gbd_raw))
 message("GBD raw columns: ", paste(names(gbd_raw), collapse = ", "))
@@ -71,7 +82,8 @@ gbd_long <- gbd_long_all %>%
     !is.na(iso3),
     cause == "Multiple myeloma",
     sex %in% c("Both", "Male", "Female"),
-    age_group == "Age-standardized",
+    ((age_group == "Age-standardized" & metric == "rate") |
+       (age_group == "All ages" & metric == "number")),
     year >= 2000,
     year <= 2022,
     measure %in% c("incidence", "prevalence", "deaths", "dalys", "yll", "yld"),
@@ -80,6 +92,8 @@ gbd_long <- gbd_long_all %>%
     iso3, country, region, sex, age_group, year,
     measure, metric, value, lower, upper) %>%
   dplyr::arrange(country, sex, year, measure, metric)
+
+check_planned_gbd_panel(gbd_long, country_dictionary$iso3)
 
 message("Rows in cleaned GBD long file: ", nrow(gbd_long))
 message("Countries kept: ", dplyr::n_distinct(gbd_long$iso3))

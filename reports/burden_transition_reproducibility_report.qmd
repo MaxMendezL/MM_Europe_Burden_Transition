@@ -88,19 +88,19 @@ path_country_patterns <- here::here(
 path_health_correlation <- here::here(
   "outputs",
   "tables",
-  "table_s9_health_expenditure_correlation_2022.csv"
+  "table_s6_health_expenditure_correlations_2022.csv"
 )
 
 path_external_sources <- here::here(
   "outputs",
   "tables",
-  "table_s16_external_source_comparison_statistics.csv"
+  "table_s17_cross_source_comparison_statistics.csv"
 )
 
 path_comparators <- here::here(
   "outputs",
   "tables",
-  "table_s17_comparator_disease_summary_2000_2022.csv"
+  "table_s5_comparator_disease_burden_summary_2000_2022.csv"
 )
 ```
 

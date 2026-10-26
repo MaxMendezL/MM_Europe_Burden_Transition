@@ -27,6 +27,9 @@ load_project_packages <- function(packages) {
 install_if_missing(required_packages)
 load_project_packages(required_packages)
 
+source(here::here("R", "quality_checks.R"))
+source_metadata <- load_source_metadata(here::here())
+
 ### Project folders
 
 make_project_dirs <- function() {

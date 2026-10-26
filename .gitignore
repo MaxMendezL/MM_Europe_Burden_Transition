@@ -20,3 +20,16 @@ data_clean/*.rds
 presentation/
 .RDataTmp
 **/.DS_Store
+
+config/source_metadata.local.R
+config/gbd_joint_draws.local.R
+renv/library/
+renv/staging/
+!data_clean/country_definitions.csv
+
+# Local work
+/private_work/
+/outputs
+/tests
+/New Figures and Tables
+/data_reference

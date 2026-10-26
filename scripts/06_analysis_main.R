@@ -2,6 +2,7 @@
 # 06. Main analysis
 
 source("scripts/01_project_setup.R")
+source(here::here("R", "additional_analyses.R"))
 
 # ---
 # Package checks
@@ -200,6 +201,9 @@ if (length(missing_analysis_cols) > 0) {
     call. = FALSE
   )
 }
+check_rate_panel(df_all, label = "analysis master")
+check_cohort_dictionary(df_all, country_dictionary)
+check_weighted_panel(df_all[df_all$sex == "Both", ])
 
 # ---
 # Shared settings
@@ -352,7 +356,7 @@ fit_nlme_model <- function(
       opt = "optim",
       maxIter = 200,
       msMaxIter = 200,
-      returnObject = TRUE
+      returnObject = FALSE
     )
   )
 }
@@ -403,9 +407,10 @@ predict_nlme_fixed <- function(
 
 summarise_model_change <- function(
     prediction_data,
-    outcome_label
+    outcome_label,
+    model
 ) {
-  prediction_data %>%
+  summary <- prediction_data %>%
     dplyr::filter(
       outcome == outcome_label,
       year %in% endpoint_years
@@ -453,6 +458,55 @@ summarise_model_change <- function(
       absolute_change,
       percent_change
     )
+
+  grid <- prediction_data[
+    prediction_data$outcome == outcome_label &
+      prediction_data$year %in% endpoint_years,
+  ]
+  design <- stats::model.matrix(
+    stats::delete.response(stats::terms(model)),
+    data = grid
+  )
+  covariance <- stats::vcov(model)
+
+  contrasts <- lapply(
+    split(
+      seq_len(nrow(grid)),
+      interaction(grid$region, grid$sex, drop = TRUE)
+    ),
+    function(index) {
+      first <- index[grid$year[index] == 2000]
+      last <- index[grid$year[index] == 2022]
+      if (length(first) != 1 || length(last) != 1)
+        stop(
+          "Model change needs one prediction at each endpoint.",
+          call. = FALSE
+        )
+
+      # Endpoint predictions share coefficients; use their full covariance.
+      difference <- design[last, ] - design[first, ]
+      estimate <- as.numeric(difference %*% nlme::fixed.effects(model))
+      se <- sqrt(as.numeric(difference %*% covariance %*% difference))
+
+      tibble::tibble(
+        region = grid$region[first],
+        sex = grid$sex[first],
+        percent_change_conf_low =
+          100 * (exp(estimate - stats::qnorm(.975) * se) - 1),
+        percent_change_conf_high =
+          100 * (exp(estimate + stats::qnorm(.975) * se) - 1),
+        uncertainty_scope =
+          "Confidence interval for the fitted fixed-effect change, conditional on GBD point estimates"
+      )
+    }
+  )
+
+  dplyr::left_join(
+    summary,
+    dplyr::bind_rows(contrasts),
+    by = c("region", "sex")
+  )
+
 }
 
 model_diagnostics_table <- function(
@@ -499,6 +553,14 @@ model_diagnostics_table <- function(
     error = function(e) NA_real_
   )
   
+  lag1 <- nlme::ACF(fit, resType = "normalized", maxLag = 1)$ACF[2]
+  flags <- longitudinal_covariance_flags(ar1_value, lag1)
+  variance_status <- covariance_matrix_status(fit$apVar)
+  fixed_status <- covariance_matrix_status(stats::vcov(fit))
+  flags$covariance_review_required <- flags$covariance_review_required ||
+    !variance_status$positive_definite || !fixed_status$positive_definite
+  if (flags$covariance_review_required)
+    flags$inference_status <- "Covariance review pending before manuscript inference. See both covariance matrix checks"
   tibble::tibble(
     model_name = model_name,
     model_class = paste(class(fit), collapse = "; "),
@@ -515,8 +577,16 @@ model_diagnostics_table <- function(
       residuals_normalised,
       na.rm = TRUE
     ),
-    ar1 = ar1_value
-  )
+    ar1 = ar1_value,
+    normalized_residual_sd = stats::sd(residuals_normalised, na.rm = TRUE),
+    marginal_residual_sd = fit$sigma,
+    random_intercept_variance = as.numeric(nlme::VarCorr(fit)[1, "Variance"]),
+    normalized_residual_lag1_acf = lag1,
+    variance_parameter_covariance_positive = variance_status$positive_definite,
+    variance_parameter_covariance_message = variance_status$message,
+    fixed_effect_covariance_positive = fixed_status$positive_definite,
+    fixed_effect_covariance_smallest_eigenvalue = fixed_status$smallest_eigenvalue
+  ) %>% dplyr::bind_cols(flags)
 }
 
 # ---
@@ -829,7 +899,7 @@ population_weighted_endpoint_changes <- dplyr::bind_rows(
   extract_endpoint_change(
     europe_population_weighted,
     aggregate_yll_yld_ratio,
-    "Aggregate YLL:YLD ratio",
+    "Ratio of population-weighted mean country rates",
     "Population-weighted"
   )
 )
@@ -1222,31 +1292,15 @@ leave_one_country_out <- purrr::map_dfr(
 # Equal-country versus population-weighted sensitivity
 # ---
 
-estimand_sensitivity <- dplyr::bind_rows(
-  europe_equal_country %>%
-    dplyr::transmute(
-      year,
-      estimand = "Equal-country mean",
-      yll_rate,
-      yld_rate,
-      yld_share_dalys =
-        mean_country_yld_share,
-      yll_yld_ratio =
-        mean_country_yll_yld_ratio
-    ),
-  
-  europe_population_weighted %>%
-    dplyr::transmute(
-      year,
-      estimand = "Population-weighted",
-      yll_rate,
-      yld_rate,
-      yld_share_dalys =
-        aggregate_yld_share,
-      yll_yld_ratio =
-        aggregate_yll_yld_ratio
-    )
-)
+# Compare country ratios/shares under each weighting scheme on the same panel.
+burden_aggregation_sensitivity <- summarise_burden_aggregation(df_both_clean)
+estimand_sensitivity <- burden_aggregation_sensitivity %>%
+  dplyr::transmute(year,
+                   estimand = dplyr::if_else(estimand == "Fixed baseline population weights",
+                     paste0("Fixed ", reference_year, " population weights"), estimand),
+                   n_countries, reference_year, yll_rate, yld_rate,
+                   yld_share_dalys = mean_country_yld_share,
+                   yll_yld_ratio = mean_country_yll_yld_ratio)
 
 # ---
 # Sex-specific descriptive summaries
@@ -1443,15 +1497,18 @@ model_predictions <- dplyr::bind_rows(
 model_change_summary <- dplyr::bind_rows(
   summarise_model_change(
     model_predictions,
-    "YLL rate"
+    "YLL rate",
+    model_yll
   ),
   summarise_model_change(
     model_predictions,
-    "YLD rate"
+    "YLD rate",
+    model_yld
   ),
   summarise_model_change(
     model_predictions,
-    "YLL:YLD ratio"
+    "YLL:YLD ratio",
+    model_ratio
   )
 )
 
@@ -1501,6 +1558,19 @@ model_diagnostics <- dplyr::bind_rows(
   dplyr::rename(
     model = model_name
   )
+
+model_change_summary <- model_change_summary %>%
+  dplyr::left_join(model_diagnostics %>%
+    dplyr::transmute(outcome = sub("^Spline model: log ", "", model),
+                     covariance_review_required, inference_status), by = "outcome")
+model_change_summary <- model_change_summary %>%
+  dplyr::mutate(prediction_estimand = "Exponentiated fixed-effect trajectory on the log scale",
+                 sex_trend_assumption = "Common proportional time change for both sexes within each region",
+                 analysis_role = "Conditional model sensitivity. Fixed-country descriptive summaries are primary")
+if (anyNA(model_change_summary$covariance_review_required))
+  stop("Each model change needs a matching covariance diagnostic.", call. = FALSE)
+if (any(model_diagnostics$covariance_review_required))
+  warning("Longitudinal covariance needs review before manuscript inference. See table_s16_longitudinal_model_diagnostics.csv.", call. = FALSE)
 
 # ---
 # Model diagnostic data
@@ -1886,6 +1956,9 @@ summarise_cross_source <- function(
     source_pair,
     metric
 ) {
+  agreement_allowed <- isTRUE(source_metadata$comparable_rates[[metric]])
+  if (nrow(data) < 3 || stats::sd(data$gbd_value) == 0 || stats::sd(data$external_value) == 0)
+    stop("Too few or constant observations for cross-source comparison: ", metric, call. = FALSE)
   fit <- stats::lm(
     external_value ~ gbd_value,
     data = data
@@ -1894,6 +1967,9 @@ summarise_cross_source <- function(
   tibble::tibble(
     source_pair = source_pair,
     metric = metric,
+    agreement_assessed = agreement_allowed,
+    comparison_note = if (agreement_allowed) "Definitions and standards confirmed comparable" else
+      "Country-pattern correlation. Comparison of levels requires confirmed age standards and prevalence duration",
     n_countries =
       dplyr::n_distinct(data$iso3),
     
@@ -1914,32 +1990,18 @@ summarise_cross_source <- function(
       ),
     
     mean_difference =
-      mean(
-        data$difference,
-        na.rm = TRUE
-      ),
+      if (agreement_allowed) mean(data$difference) else NA_real_,
     
     median_absolute_difference =
-      stats::median(
-        abs(data$difference),
-        na.rm = TRUE
-      ),
+      if (agreement_allowed) stats::median(abs(data$difference)) else NA_real_,
     
     median_ratio =
-      stats::median(
-        data$ratio,
-        na.rm = TRUE
-      ),
+      if (agreement_allowed) stats::median(data$ratio, na.rm = TRUE) else NA_real_,
     
     regression_intercept =
-      unname(
-        stats::coef(fit)[["(Intercept)"]]
-      ),
-    
+      if (agreement_allowed) unname(stats::coef(fit)[["(Intercept)"]]) else NA_real_,
     regression_slope =
-      unname(
-        stats::coef(fit)[["gbd_value"]]
-      )
+      if (agreement_allowed) unname(stats::coef(fit)[["gbd_value"]]) else NA_real_
   )
 }
 
@@ -1964,6 +2026,11 @@ external_source_comparison_statistics <- dplyr::bind_rows(
 # ---
 # Comparator disease context
 # ---
+
+comparator_iso3 <- Reduce(intersect, split(controls_master$iso3, controls_master$cause))
+write_table(country_dictionary %>% dplyr::mutate(
+  included_in_comparator_panel = iso3 %in% comparator_iso3), "comparator_country_panel.csv")
+controls_master <- controls_master %>% dplyr::filter(iso3 %in% comparator_iso3)
 
 controls_europe <- controls_master %>%
   dplyr::filter(
@@ -2096,8 +2163,8 @@ fig1_index_endpoints <- fig1_index %>%
   dplyr::mutate(
     label = format_lancet_number(index, digits = 0),
     hjust = dplyr::case_when(
-      year == 2000 ~ 1.15,
-      year == 2022 ~ -0.15,
+      year == 2000 ~ -0.15,
+      year == 2022 ~ 1.15,
       TRUE ~ 0.5
     )
   )
@@ -2141,9 +2208,8 @@ p1a <- ggplot2::ggplot(
     name = NULL
   ) +
   ggplot2::scale_y_continuous(
-    limits = c(80, 135),
-    breaks = seq(80, 140, by = 20),
-    expand = c(0, 0)
+    breaks = scales::breaks_pretty(n = 5),
+    expand = ggplot2::expansion(mult = c(0.08, 0.15))
   ) +
   ggplot2::scale_x_continuous(
     breaks = c(2000, 2005, 2010, 2015, 2020),
@@ -2168,8 +2234,8 @@ fig1_yld_share_endpoints <- europe_equal_country %>%
   dplyr::mutate(
     label = format_lancet_percent(mean_country_yld_share, digits = 2),
     hjust = dplyr::case_when(
-      year == 2000 ~ 1.15,
-      year == 2022 ~ -0.15,
+      year == 2000 ~ -0.15,
+      year == 2022 ~ 1.15,
       TRUE ~ 0.5
     )
   )
@@ -2201,8 +2267,8 @@ p1b <- ggplot2::ggplot(
   ) +
   ggplot2::scale_y_continuous(
     labels = scales::percent_format(accuracy = 1),
-    limits = c(0, 0.065),
-    expand = c(0, 0)
+    limits = c(0, NA),
+    expand = ggplot2::expansion(mult = c(0, 0.15))
   ) +
   ggplot2::scale_x_continuous(
     breaks = c(2000, 2005, 2010, 2015, 2020),
@@ -2224,8 +2290,8 @@ fig1_ratio_endpoints <- europe_equal_country %>%
   dplyr::mutate(
     label = format_lancet_number(mean_country_yll_yld_ratio, digits = 1),
     hjust = dplyr::case_when(
-      year == 2000 ~ 1.15,
-      year == 2022 ~ -0.15,
+      year == 2000 ~ -0.15,
+      year == 2022 ~ 1.15,
       TRUE ~ 0.5
     )
   )
@@ -2256,9 +2322,9 @@ p1c <- ggplot2::ggplot(
     size = 3
   ) +
   ggplot2::scale_y_continuous(
-    limits = c(0, 40),
-    breaks = seq(0, 40, by = 10),
-    expand = c(0, 0)
+    limits = c(0, NA),
+    breaks = scales::breaks_pretty(n = 5),
+    expand = ggplot2::expansion(mult = c(0, 0.15))
   ) +
   ggplot2::scale_x_continuous(
     breaks = c(2000, 2005, 2010, 2015, 2020),
@@ -2443,7 +2509,10 @@ fig1_main <- p1a / (p1b | p1c) / p1d +
     heights = c(1.1, 1, 0.9)
   ) +
   patchwork::plot_annotation(
-    tag_levels = "a"
+    tag_levels = "a",
+    caption = paste0("Panels a-c: ", expected_n_primary_countries,
+      " countries. Panel d: common ", length(comparator_iso3),
+      "-country disease-comparison panel.\nRomania comparator estimates are absent from the supplied age-standardised export.")
   ) &
   ggplot2::theme(
     plot.tag =
@@ -2653,6 +2722,10 @@ p2d <- ggplot2::ggplot(
     )
   )
 
+p2b <- p2b + ggplot2::guides(colour = "none")
+p2c <- p2c + ggplot2::guides(colour = "none")
+p2d <- p2d + ggplot2::guides(colour = "none")
+
 fig2_main <- ((p2a / p2b / p2c) | p2d) +
   patchwork::plot_layout(
     widths = c(1.0, 1.35),
@@ -2761,7 +2834,7 @@ fig3_main <- ggplot2::ggplot(
     lineheight = 0.9,
     fill = "white",
     colour = "grey30",
-    label.size = 0.15
+    linewidth = 0.15
   ) +
   ggplot2::geom_label(
     data = fig3_quadrant_labels,
@@ -2773,7 +2846,7 @@ fig3_main <- ggplot2::ggplot(
     inherit.aes = FALSE,
     fill = "white",
     colour = "grey35",
-    label.size = 0.15,
+    linewidth = 0.15,
     alpha = 0.90,
     size = 2.7,
     lineheight = 0.9
@@ -2783,6 +2856,7 @@ fig3_main <- ggplot2::ggplot(
     alpha = 0.9
   ) +
   ggrepel::geom_text_repel(
+    seed = 20260929,
     data = fig3_label_data,
     ggplot2::aes(
       label = country
@@ -2867,6 +2941,19 @@ health_exp_label_data <- dplyr::bind_rows(
     iso3,
     .keep_all = TRUE
   )
+# Predict before the log-axis transformation; the ribbon uses HC3 covariance.
+health_exp_curve <- data.frame(
+  health_exp_pc_ppp = exp(seq(log(min(health_exp_2022$health_exp_pc_ppp)),
+                            log(max(health_exp_2022$health_exp_pc_ppp)), length.out = 200)))
+health_exp_curve$log_health_exp_pc_ppp <- log(health_exp_curve$health_exp_pc_ppp)
+curve_design <- stats::model.matrix(stats::delete.response(stats::terms(fit_health_unadjusted)), health_exp_curve)
+curve_vcov <- sandwich::vcovHC(fit_health_unadjusted, type = "HC3")
+health_exp_curve$estimate <- as.numeric(stats::predict(fit_health_unadjusted, newdata = health_exp_curve))
+curve_se <- sqrt(rowSums((curve_design %*% curve_vcov) * curve_design))
+curve_critical <- stats::qt(.975, df = stats::df.residual(fit_health_unadjusted))
+health_exp_curve$conf_low <- health_exp_curve$estimate - curve_critical * curve_se
+health_exp_curve$conf_high <- health_exp_curve$estimate + curve_critical * curve_se
+write_table(health_exp_curve, "table_health_expenditure_unadjusted_curve.csv")
 
 fig4_main <- ggplot2::ggplot(
   health_exp_2022,
@@ -2876,25 +2963,18 @@ fig4_main <- ggplot2::ggplot(
     colour = region
   )
 ) +
-  ggplot2::geom_smooth(
-    mapping = ggplot2::aes(
-      x = health_exp_pc_ppp,
-      y = yll_yld_ratio
-    ),
-    inherit.aes = FALSE,
-    method = "lm",
-    formula = y ~ log(x),
-    se = TRUE,
-    colour = "grey30",
-    fill = "grey75",
-    alpha = 0.25,
-    linewidth = 0.8
-  ) +
+  ggplot2::geom_ribbon(data = health_exp_curve,
+    mapping = ggplot2::aes(x = health_exp_pc_ppp, ymin = conf_low, ymax = conf_high),
+    inherit.aes = FALSE, fill = "grey75", alpha = 0.25) +
+  ggplot2::geom_line(data = health_exp_curve,
+    mapping = ggplot2::aes(x = health_exp_pc_ppp, y = estimate),
+    inherit.aes = FALSE, colour = "grey30", linewidth = 0.8) +
   ggplot2::geom_point(
     size = 2.6,
     alpha = 0.9
   ) +
   ggrepel::geom_text_repel(
+    seed = 20260929,
     data = health_exp_label_data,
     ggplot2::aes(
       label = country
@@ -2914,7 +2994,7 @@ fig4_main <- ggplot2::ggplot(
     lineheight = 0.95,
     fill = "white",
     colour = "grey20",
-    label.size = 0.2
+    linewidth = 0.2
   ) +
   ggplot2::scale_colour_manual(
     values = region_colours,
@@ -2928,7 +3008,11 @@ fig4_main <- ggplot2::ggplot(
   ggplot2::labs(
     x = "Current health expenditure per capita, PPP",
     y = "YLL:YLD ratio in 2022",
-    caption = "Ecological association; not interpreted causally."
+    caption = paste0("Line and shading: unadjusted model and pointwise 95% HC3 confidence band.\n",
+      "Annotation: region-adjusted coefficient. n = ", nrow(health_exp_2022),
+      ". Missing observed PPP: ", paste(setdiff(df_both_clean$country[df_both_clean$year == 2022],
+                                               health_exp_2022$country), collapse = ", "),
+      ".\nCountry-level association conditional on GBD point estimates.")
   ) +
   theme_mm(
     base_size = 10
@@ -3005,7 +3089,7 @@ p_s3_estimand_share <- ggplot2::ggplot(
   ) +
   ggplot2::labs(
     x = "Year",
-    y = "YLD share of DALYs",
+    y = "Mean country-level YLD share of DALYs",
     linetype = NULL
   ) +
   theme_mm(
@@ -3025,7 +3109,7 @@ p_s4_estimand_ratio <- ggplot2::ggplot(
   ) +
   ggplot2::labs(
     x = "Year",
-    y = "YLL:YLD ratio",
+    y = "Mean country-level YLL:YLD ratio",
     linetype = NULL
   ) +
   theme_mm(
@@ -3177,6 +3261,7 @@ p_s10_health_influence <- ggplot2::ggplot(
     size = 2.4
   ) +
   ggrepel::geom_text_repel(
+    seed = 20260929,
     size = 2.5,
     max.overlaps = 20,
     show.legend = FALSE
@@ -3292,6 +3377,8 @@ p_s14_incidence <- ggplot2::ggplot(
   )
 ) +
   ggplot2::geom_smooth(
+    mapping = ggplot2::aes(x = gbd_value, y = external_value),
+    inherit.aes = FALSE,
     method = "lm",
     se = FALSE,
     colour = "grey30"
@@ -3300,6 +3387,7 @@ p_s14_incidence <- ggplot2::ggplot(
     size = 2.4
   ) +
   ggrepel::geom_text_repel(
+    seed = 20260929,
     size = 2.5,
     max.overlaps = 15,
     show.legend = FALSE
@@ -3326,6 +3414,8 @@ p_s15_mortality <- ggplot2::ggplot(
   )
 ) +
   ggplot2::geom_smooth(
+    mapping = ggplot2::aes(x = gbd_value, y = external_value),
+    inherit.aes = FALSE,
     method = "lm",
     se = FALSE,
     colour = "grey30"
@@ -3334,6 +3424,7 @@ p_s15_mortality <- ggplot2::ggplot(
     size = 2.4
   ) +
   ggrepel::geom_text_repel(
+    seed = 20260929,
     size = 2.5,
     max.overlaps = 15,
     show.legend = FALSE
@@ -3360,6 +3451,8 @@ p_s16_prevalence <- ggplot2::ggplot(
   )
 ) +
   ggplot2::geom_smooth(
+    mapping = ggplot2::aes(x = gbd_value, y = external_value),
+    inherit.aes = FALSE,
     method = "lm",
     se = TRUE,
     colour = "grey30",
@@ -3370,6 +3463,7 @@ p_s16_prevalence <- ggplot2::ggplot(
     size = 2.4
   ) +
   ggrepel::geom_text_repel(
+    seed = 20260929,
     size = 2.5,
     max.overlaps = 20,
     show.legend = FALSE
@@ -3657,6 +3751,7 @@ write_table(
   estimand_sensitivity,
   "table_estimand_sensitivity_trajectories.csv"
 )
+write_table(burden_aggregation_sensitivity, "table_burden_aggregation_sensitivity.csv")
 
 write_table(
   inequality_dispersion,
