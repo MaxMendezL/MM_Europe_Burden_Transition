@@ -1,98 +1,153 @@
-# Multiple Myeloma Burden Transition in Europe
-Reproducible analysis pipeline to examine the changing burden of multiple myeloma in Europe, with a focus on the shift from fatal to non-fatal burden and regional inequality.
-The primary analysis uses Global Burden of Disease (GBD) estimates. GLOBOCAN 2022 and European Cancer Information System (ECIS) data are used for external benchmarking and triangulation.
+# Multiple myeloma burden trajectories in Europe, 2000-2022
 
-# Aim
-We examined whether Europe has experienced an unequal transition in multiple myeloma burden between 2000 and 2022, moving from predominantly premature-mortality burden toward a greater relative contribution of non-fatal, survivorship-associated burden.
-The main analysis uses age-standardised GBD estimates for incidence, prevalence, deaths, disability-adjusted life-years (DALYs), years of life lost (YLLs), and years lived with disability (YLDs). External data sources are used to strengthen interpretation:
-- GLOBOCAN 2022 for cross-sectional benchmarking of incidence and mortality
-- ECIS prevalence 2020 for external triangulation of the non-fatal burden signal
-- ECIS historical registry data for selected-country trend visualisation and registry-based contextual support
+This repository contains analysis code and documentation for a secondary analysis of multiple myeloma burden in 39 European countries from 2000 to 2022, using Global Burden of Disease (GBD) 2023 estimates.
 
-# Analysis
-The main summary metric is the **YLL/YLD ratio**, calculated as:
-`age standardised YLL rate/age standardised YLD rate`
-This ratio is interpreted as a fatal-to-non-fatal burden ratio. Lower values indicate a smaller relative contribution of premature mortality compared with disability-related burden. The ratio is interpreted together with YLL rates, YLD rates, DALYs, prevalence, mortality, and external registry-based sources; it is not interpreted as a direct measure of survival or chronicity in isolation.
+The primary outcomes are age-standardised years of life lost (YLL) and years lived with disability (YLD). The study examines European and regional summaries alongside the joint changes in these components within countries. The YLL:YLD ratio and YLD share of disability-adjusted life-years (DALYs) are secondary measures of burden composition. Additional outcomes include incidence, prevalence, mortality and DALY rates.
 
-Additional analyses include:
-- YLD share of disability-adjusted life-years
-- mortality-to-incidence ratio
-- incidence and mortality benchmarking across sources
-- external triangulation of non-fatal burden using ECIS prevalence
+**Maintained by:** Max Mendez-Lopez  
+**Contact:** Max.MendezLopez(at)h-och.ch
 
-# Data sources
-This project uses publicly available data sources. Raw source files are not redistributed when users are expected to obtain them directly from the original provider. Processed analysis-ready datasets are provided to support reproducibility of the analyses and figures.
+## Data sources
 
-## 1. Global Burden of Disease Study
-Used for the primary longitudinal analysis.
-Data type:
+| Source | Role |
+|---|---|
+| GBD 2023 | Annual age-standardised estimates for multiple myeloma and the comparator diseases, pancreatic cancer and chronic myeloid leukaemia |
+| World Bank | National population, current health expenditure per capita in PPP-adjusted international dollars and nominal US dollars, and GDP per capita in constant PPP-adjusted international dollars |
+| GLOBOCAN 2022 | Incidence and mortality estimates for cross-source comparisons |
+| ECIS/EUROCARE-6 | Source-reported national prevalence estimates for the 2020 comparison |
+| NORDCAN release 9.6 | Prevalence by time since an ICD-10 C90 diagnosis in Denmark, Finland, Iceland, Norway and Sweden |
 
-- age-standardised rates
-- all-age numbers
-- years 2000–2022
-- sexes: both, male, female
-- measures: incidence, prevalence, deaths, disability-adjusted life-years, years of life lost, years lived with disability
-- metrics: number and rate
+PPP denotes purchasing power parity.
 
-Role in analysis:
-- primary Europe-wide and country-level burden trajectories
-- regional comparisons
-- sex-stratified analyses
-- YLL:YLD ratio and YLD share of DALYs
+## Study panels
 
-Processing scripts:
-- `scripts/02_import_gbd.R`
-- `scripts/05_build_master_dataset.R`
+| Analysis | Countries | Definition |
+|---|---:|---|
+| Primary multiple myeloma analysis | 39 | Complete annual estimates for 2000-2022 |
+| Population-weighted summaries | 39 | National population data available for all 23 years |
+| Disease comparisons | 38 | Common multiple myeloma, pancreatic cancer and chronic myeloid leukaemia panel; Romania excluded |
+| Baseline expenditure groups | 38 | Observed PPP expenditure in 2000; Montenegro excluded |
+| Cross-sectional PPP expenditure analysis | 38 | Observed PPP expenditure in 2022; Ukraine excluded |
+| Complete-period expenditure groups | 37 | Observed PPP expenditure for all 23 years; Montenegro and Ukraine excluded |
+| Nominal-expenditure and GDP sensitivities in 2022 | 39 | Alternative economic exposures |
+| GBD-GLOBOCAN comparisons | 39 | Incidence and mortality in 2022 |
+| GBD-ECIS prevalence comparison | 30 | Complete pairs of age-standardised prevalence estimates in 2020 |
+| Nordic diagnosis-duration prevalence | 5 | ICD-10 C90 in the five Nordic countries listed above |
 
-## 2. GLOBOCAN 2022
-Used for cross-sectional benchmarking of incidence and mortality in 2022.
-Role in analysis:
+The primary master contains 897 country-year records for each GBD sex category: Both, Female and Male, giving 2691 records in total. Both-sex estimates provide the primary summaries. Female and male estimates support sex-specific analyses.
 
-- comparison of country-level incidence and mortality estimates against GBD
-- external plausibility check of the fatal burden signal
+European and regional summaries give each country equal weight. Weighting sensitivities use annual national populations or population fixed at its 2000 value. Country ratios and shares are calculated before averaging; composition calculated from weighted component rates is retained separately. Population-weighted summaries of national age-standardised rates are not reconstructed pooled European age-standardised rates.
 
-## 3. European Cancer Information System
-Used for prevalence triangulation and selected registry-based historical context.
+## Repository structure
 
-Role in analysis:
-- external triangulation of the non-fatal burden signal using prevalence estimates
-- selected-country registry-based trend visualisation where available
+| Location | Purpose |
+|---|---|
+| `R/` | Reusable functions for quality checks, source reconciliation, supplementary analyses, expenditure grouping, model inference and diagnosis-duration prevalence |
+| `scripts/` | Runnable data-processing and analysis steps |
+| `config/` | Source-extraction metadata and comparability settings |
+| `docs/` | Analysis decisions, data-source documentation, variable definitions and validation records |
+| `data_raw/` | Local source exports |
+| `data_clean/` | Locally generated analytical datasets and tracked country metadata |
+| `data_reference/` | Local supporting source snapshots, including NORDCAN inputs |
+| `outputs/` | Generated results and selected tracked documentation |
+| `reports/` | Quarto reproducibility-report source and locally rendered reports |
+
+## Data availability and source records
+
+Raw downloads, analytical CSVs and NORDCAN sources are excluded from Git. Reproduction requires the corresponding local inputs. The tracked country metadata and documentation describe the analysis framework but do not constitute the complete analytical dataset.
 
 
-# Contact: Max Mendez-Lopez, Max.MendezLopez(at)h-och.ch
-Maintained by Max Mendez-Lopez.
+The GBD reconstruction uses:
 
+- `data_raw/gbd/Dataset_complete.csv`
+- `data_raw/gbd/gbd_mm_full_v2xx.csv`
 
-# Additional figures and tables
+The supplementary export supplies Romanian records after reconciliation of shared point estimates and uncertainty bounds.
 
-Run from the project root using the existing processed analysis files in `data_clean/`:
+The principal processed inputs and masters are:
 
-```sh
-Rscript scripts/06_analysis_main.R
-Rscript scripts/07_extract_key_numbers.R
-Rscript scripts/08_additional_burden_checks.R
-Rscript scripts/09_expenditure_component_associations.R
-Rscript scripts/11_model_inference_review.R
-Rscript scripts/14_duration_prevalence_comparison.R
-Rscript scripts/23_expenditure_tertile_trajectories.R
+- `data_clean/gbd_master_mm_europe_2000_2022.csv`
+- `data_clean/analysis_master_mm_europe_2000_2022.csv`
+- `data_clean/world_bank_country_context.csv`
+- `data_clean/globocan_2022_mm_europe.csv`
+- `data_clean/ecis_prevalence_2020_mm_europe.csv`
+
+GBD and ECIS settings are recorded in [config/source_metadata.R](config/source_metadata.R).
+
+Supporting documentation:
+
+- [Data sources](docs/data_sources.md)
+- [Analysis decisions](docs/analysis_decisions.md)
+- [Variable dictionary](docs/variable_dictionary.md)
+- [Data rebuild validation, 6 December 2026](docs/data_rebuild_validation_2026-12-06.md)
+
+### Required NORDCAN source files
+
+Script 14 requires these six saved files in `data_reference/`:
+
+- `duration_multicountry_nordcan_v96.csv`
+- `duration_multicountry_nordcan_v96_prevalence.json`
+- `duration_multicountry_nordcan_v96_cancer_dictionary.json`
+- `duration_multicountry_nordcan_v96_app.js`
+- `duration_multicountry_nordcan_v96_table.js`
+- `duration_multicountry_source_manifest.csv`
+
+These are local analysis inputs; public downloads of these retained snapshots are not provided by this repository.
+
+## Running the existing workflow
+
+Run commands from the repository root. Package requirements are declared in the scripts and their shared setup file, `scripts/01_project_setup.R`. Additional dependencies include `clubSandwich` for script 11 and `jsonlite` for script 14.
+
+Script 02 also requires the two GBD source exports listed above.
+
+### Full source-processing sequence
+
+When rebuilding the cleaned inputs from their corresponding sources, the existing sequence is:
+
+```bash
+Rscript --vanilla scripts/02_import_gbd.R
+Rscript --vanilla scripts/03_import_globocan_ecis_prevalence.R
+Rscript --vanilla scripts/04b_build_gbd_controls_master.R
+Rscript --vanilla scripts/04c_world_bank_health_exp.R
+Rscript --vanilla scripts/05_build_master_dataset.R
 ```
 
-The additional scripts require `clubSandwich` (script 11) and `jsonlite` (script 14), alongside the packages used by the original analysis. Install missing packages before running.
+### Analysis scripts
 
-| Script | Figures and tables |
+After the required processed inputs are available, the existing analysis sequence is:
+
+```bash
+Rscript --vanilla scripts/06_analysis_main.R
+Rscript --vanilla scripts/07_extract_key_numbers.R
+Rscript --vanilla scripts/08_additional_burden_checks.R
+Rscript --vanilla scripts/09_expenditure_component_associations.R
+Rscript --vanilla scripts/11_model_inference_review.R
+Rscript --vanilla scripts/14_duration_prevalence_comparison.R
+Rscript --vanilla scripts/23_expenditure_tertile_trajectories.R
+```
+
+| Script | Role and principal outputs |
 |---|---|
-| 06 | Updated Figures 1–4 and S3–S4; aggregation sensitivity, country changes and modelled endpoint changes |
-| 07 | Manuscript numbers using the table filenames produced by script 06 |
-| 08 | Full-period and shorter-period comparisons in `outputs/additional/` |
-| 09 | `outputs/tables/expenditure_component_associations.csv` |
-| 11 | Paired country endpoints, country-clustered intervals and model sensitivity in `outputs/inference/` |
-| 14 | Nordic five-to-ten-year prevalence counts, shares and age-standardised rates in `outputs/duration_prevalence/` |
-| 23 | Baseline and full-period expenditure-group trajectories, assignments, coverage and endpoint tables |
+| [06_analysis_main.R](scripts/06_analysis_main.R) | Main burden analyses, aggregation sensitivity, country changes, model-based summaries and figures; `outputs/tables/` and `outputs/figures/` |
+| [07_extract_key_numbers.R](scripts/07_extract_key_numbers.R) | Key numbers derived from tables produced by script 06 |
+| [08_additional_burden_checks.R](scripts/08_additional_burden_checks.R) | Additional summaries and full-period and shorter-period comparisons; `outputs/additional/` |
+| [09_expenditure_component_associations.R](scripts/09_expenditure_component_associations.R) | Component-level expenditure associations; `outputs/tables/expenditure_component_associations.csv` |
+| [11_model_inference_review.R](scripts/11_model_inference_review.R) | Paired country endpoints, country-clustered intervals and model sensitivity; `outputs/inference/` |
+| [14_duration_prevalence_comparison.R](scripts/14_duration_prevalence_comparison.R) | Nordic five-to-ten-year prevalence counts, shares and age-standardised rates; `outputs/duration_prevalence/` |
+| [23_expenditure_tertile_trajectories.R](scripts/23_expenditure_tertile_trajectories.R) | Separate baseline and complete-period expenditure groups, coverage, assignments, trajectories and baseline endpoint summaries; `outputs/tables/` and `outputs/figures/` |
 
-Scripts 08 and 11 write a `LATEST.txt` pointer to their completed output folder. Script 14 also writes a `LATEST.txt` pointer. Figures from scripts 06 and 23 are in `outputs/figures/`; their tables are in `outputs/tables/`.
+Scripts 08, 11 and 14 write `LATEST.txt` pointers in their respective output locations.
 
-To rebuild the processed data, run scripts 02, 03, 04b, 04c and 05 in that order before the commands above. Script 01 is sourced by the analysis scripts. The original historical ECIS script remains optional. `config/source_metadata.R` records the source settings. The GBD import also needs `data_raw/gbd/gbd_mm_full_v2xx.csv` to restore Romania after reconciling shared estimates and bounds.
 
-Script 14 needs six saved NORDCAN files in `data_reference/`: `duration_multicountry_nordcan_v96.csv`, `duration_multicountry_nordcan_v96_prevalence.json`, `duration_multicountry_nordcan_v96_cancer_dictionary.json`, `duration_multicountry_nordcan_v96_app.js`, `duration_multicountry_nordcan_v96_table.js` and `duration_multicountry_source_manifest.csv`. Raw downloads, processed analysis CSVs and these source snapshots are supplied separately and excluded from Git.
+## Interpretation
 
-The primary GBD panel contains 39 countries; disease comparisons use the common 38-country panel. Weighting sensitivities average country ratios and shares under each weighting scheme; ratios of mean component rates are reported separately. Model intervals are conditional on GBD point estimates, and covariance flags remain beside the model changes. Joint source uncertainty requires matched GBD draws. The Nordic duration results cover five countries and ICD-10 C90. Expenditure results describe country-level associations.
+- Country trajectory categories describe the signs of changes in point estimates. They are not tests of statistically established change or ratings of health-system performance.
+- A falling YLL:YLD ratio or increasing YLD share does not establish longer survival, treatment benefit or improved care quality. Both components require separate interpretation.
+- Health expenditure provides national context. The ecological associations do not establish causal effects or measure individual treatment access.
+- GLOBOCAN and ECIS comparisons describe associations across countries. They do not establish agreement in absolute values or validate GBD YLL and YLD.
+- Nordic diagnosis-duration prevalence describes the population alive after diagnosis. It does not estimate individual survival probabilities or disability burden.
+- Model confidence intervals are conditional on GBD point estimates. Propagating GBD source uncertainty through derived ratios, shares and changes would require matched source uncertainty draws.
+
+## Contributors
+
+Max Mendez-Lopez conceived the study, performed the analysis, and drafted the manuscript. Dor D. Abelman critically reviewed the statistical methods and analysed the data. Max Mendez-Lopez and Dor D. Abelman verified the data sources. Thomas Lehmann contributed to the clinical interpretation of the findings. All authors contributed to manuscript revision and had access to the study data.
