@@ -34,3 +34,5 @@ renv/staging/
 /New Figures and Tables
 /data_reference
 /reports/burden_transition_reproducibility_report.html
+
+.Rapp.history
