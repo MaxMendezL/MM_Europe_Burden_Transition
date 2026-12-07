@@ -100,31 +100,27 @@ Run commands from the repository root. Package requirements are declared in the 
 
 Script 02 also requires the two GBD source exports listed above.
 
-### Full source-processing sequence
-
+### Processing Scripts
 When rebuilding the cleaned inputs from their corresponding sources, the existing sequence is:
 
-```bash
-Rscript --vanilla scripts/02_import_gbd.R
-Rscript --vanilla scripts/03_import_globocan_ecis_prevalence.R
-Rscript --vanilla scripts/04b_build_gbd_controls_master.R
-Rscript --vanilla scripts/04c_world_bank_health_exp.R
-Rscript --vanilla scripts/05_build_master_dataset.R
-```
+scripts/02_import_gbd.R
+scripts/03_import_globocan_ecis_prevalence.R
+scripts/04b_build_gbd_controls_master.R
+scripts/04c_world_bank_health_exp.R
+scripts/05_build_master_dataset.R
+
 
 ### Analysis scripts
-
 After the required processed inputs are available, the existing analysis sequence is:
 
-```bash
-Rscript --vanilla scripts/06_analysis_main.R
-Rscript --vanilla scripts/07_extract_key_numbers.R
-Rscript --vanilla scripts/08_additional_burden_checks.R
-Rscript --vanilla scripts/09_expenditure_component_associations.R
-Rscript --vanilla scripts/11_model_inference_review.R
-Rscript --vanilla scripts/14_duration_prevalence_comparison.R
-Rscript --vanilla scripts/23_expenditure_tertile_trajectories.R
-```
+scripts/06_analysis_main.R
+scripts/07_extract_key_numbers.R
+scripts/08_additional_burden_checks.R
+scripts/09_expenditure_component_associations.R
+scripts/11_model_inference_review.R
+scripts/14_duration_prevalence_comparison.R
+scripts/23_expenditure_tertile_trajectories.R
+
 
 | Script | Role and principal outputs |
 |---|---|
