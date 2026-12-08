@@ -1,0 +1,16 @@
+"country","measure","value_2000","value_2022","absolute_change","absolute_change_unit","percent_change"
+"Denmark","People alive",139,1016,877,"people",630.935251798561
+"Denmark","Age-standardised rate",3.1479461197905,16.3375823591431,13.1896362393526,"per 100 000",418.991804098298
+"Denmark","Share of ten-year prevalence",17.8433889602054,30.5563909774436,12.7130020172382,"percentage points",71.2476875642342
+"Finland","People alive",207,679.4,472.4,"people",228.212560386473
+"Finland","Age-standardised rate",4.7160822491008,10.6416035912438,5.925521342143,"per 100 000",125.644995764711
+"Finland","Share of ten-year prevalence",21.0408619638138,31.6825219175527,10.6416599537389,"percentage points",50.5761597221658
+"Iceland","People alive",12,54,42,"people",350
+"Iceland","Age-standardised rate",6.5956861691567,18.5457006934459,11.9500145242892,"per 100 000",181.179246826067
+"Iceland","Share of ten-year prevalence",26.6666666666667,32.9268292682927,6.260162601626,"percentage points",23.4756097560975
+"Norway","People alive",179,850,671,"people",374.860335195531
+"Norway","Age-standardised rate",4.9780127054294,16.2791050871068,11.3010923816774,"per 100 000",227.020159457439
+"Norway","Share of ten-year prevalence",20.0223713646532,29.8036465638149,9.7812751991617,"percentage points",48.8517320002826
+"Sweden","People alive",419,1465,1046,"people",249.64200477327
+"Sweden","Age-standardised rate",5.1501781626293,13.5162484074738,8.3660702448445,"per 100 000",162.442346277462
+"Sweden","Share of ten-year prevalence",21.8342886920271,31.3570205479452,9.5227318559181,"percentage points",43.6136573544316

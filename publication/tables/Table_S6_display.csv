@@ -1,0 +1,8 @@
+"Outcome","Adjustment","Log-outcome coefficient (95% CI)","Difference per doubling (95% CI)","Difference unit","p value","R²","Adjusted R²","Residual df"
+"YLL:YLD ratio (original scale)","Unadjusted","NA","-8·82 (-12·03 to -5·62)","Ratio points","<0·001","0·583","0·571",36
+"YLL:YLD ratio (original scale)","Region-adjusted","NA","-6·88 (-12·18 to -1·59)","Ratio points","0·012","0·645","0·602",33
+"YLL rate (log scale)","Region-adjusted","0·491 (0·128 to 0·854)","+40·6 (+9·3 to +80·7)","%","NR","NR","NR",33
+"YLD rate (log scale)","Region-adjusted","0·922 (0·483 to 1·361)","+89·5 (+39·7 to +156·9)","%","NR","NR","NR",33
+"YLL:YLD ratio (log scale)","Region-adjusted","-0·431 (-0·717 to -0·145)","-25·8 (-39·2 to -9·5)","%","NR","NR","NR",33
+"Incidence rate (log scale)","Region-adjusted","0·794 (0·420 to 1·167)","+73·3 (+33·8 to +124·6)","%","NR","NR","NR",33
+"Prevalence rate (log scale)","Region-adjusted","1·004 (0·508 to 1·499)","+100·5 (+42·2 to +182·7)","%","NR","NR","NR",33

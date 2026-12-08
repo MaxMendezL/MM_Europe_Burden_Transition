@@ -1,0 +1,10 @@
+"analysis","outcome","n_countries","effect","effect_scale","conf_low","conf_high","coefficient","coefficient_low","coefficient_high","residual_df","r_squared","adjusted_r_squared","p_value"
+"Pearson correlation","YLL:YLD ratio",38,-0.763512632337967,"Correlation",,,,,,,,,
+"Spearman correlation","YLL:YLD ratio",38,-0.813327497538024,"Correlation",,,,,,,,,
+"Unadjusted ratio model","YLL:YLD ratio",38,-8.82428101427675,"Ratio points per doubling",-12.0316147553571,-5.61694727319645,-12.7307464587077,-17.3579509414402,-8.1035419759753,36,0.582951539739652,0.571366860287976,2.53296614999304e-06
+"Region-adjusted ratio model","YLL:YLD ratio",38,-6.88252710019681,"Ratio points per doubling",-12.1762857542149,-1.5887684461787,-9.92938771623784,-17.5666670740528,-2.29210835842288,33,0.644638216614266,0.601564061052358,0.012407878021291
+"Region-adjusted log-outcome model","YLL",38,40.5516745156911,"Percentage difference per doubling",9.29945479457634,80.7399062172178,0.491100641915286,0.128286204604303,0.853915079226268,33,,,
+"Region-adjusted log-outcome model","YLD",38,89.4750882045589,"Percentage difference per doubling",39.7429443823392,156.906058540603,0.922008178283935,0.482775443271852,1.36124091329602,33,,,
+"Region-adjusted log-outcome model","Incidence",38,73.3476584869761,"Percentage difference per doubling",33.8031586826429,124.579232648678,0.793668349306581,0.420112173991299,1.16722452462186,33,,,
+"Region-adjusted log-outcome model","Prevalence",38,100.507430465301,"Percentage difference per doubling",42.2065211722962,182.710169269157,1.00365570150218,0.507987624220452,1.49932377878392,33,,,
+"Region-adjusted log-outcome model","YLL:YLD ratio",38,-25.8204992289275,"Percentage difference per doubling",-39.1724171776057,-9.53777744691682,-0.430907536368651,-0.717202419617643,-0.14461265311966,33,0.671762254037328,0.631975860587307,
