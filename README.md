@@ -24,7 +24,7 @@ See [data sources](docs/data_sources.md) and the [variable dictionary](docs/vari
 The repository include the prepared master dataset, country dictionary, comparator data, cleaned GLOBOCAN and ECIS inputs, Nordic duration counts and the source-coverage record. 
 
 
-**Software:** R with `dplyr`, `tidyr`, `sandwich` and `clubSandwich`. Checking the results also requires Python 3.8 or later; no additional Python packages are needed.
+**Software:** R with `dplyr`, `tidyr`, `sandwich` and `clubSandwich`.
 
 ## Where to find things
 
