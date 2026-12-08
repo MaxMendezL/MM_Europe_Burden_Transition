@@ -38,12 +38,12 @@ The repository include the prepared master dataset, country dictionary, comparat
 
 ## Interpretation
 
-- Country trajectory categories describe the signs of changes in point estimates. They are not tests of statistically established change or ratings of health-system performance.
+- Country trajectory categories describe the signs of changes in point estimates.
 - A falling YLL:YLD ratio or increasing YLD share does not establish longer survival, treatment benefit or improved care quality. Both components require separate interpretation.
-- Health expenditure provides national context. The ecological associations do not establish causal effects or measure individual treatment access.
-- GLOBOCAN and ECIS comparisons describe associations across countries. They do not establish agreement in absolute values or validate GBD YLL and YLD.
-- Nordic diagnosis-duration prevalence describes the population alive after diagnosis. It does not estimate individual survival probabilities or disability burden.
-- Model confidence intervals are conditional on GBD point estimates. Propagating GBD source uncertainty through derived ratios, shares and changes would require matched source uncertainty draws.
+- Health expenditure provides national context. These associations do not establish causal effects or measure individual treatment access.
+- GLOBOCAN and ECIS comparisons describe associations across countries and not agreement in absolute values.
+- Nordic diagnosis-duration prevalence describes the population alive after diagnosis.
+
 
 ## Contributors
 
