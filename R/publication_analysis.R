@@ -1,10 +1,4 @@
-# Publication analysis integration, prepared 2026-12-06.
-#
-# The six companion modules in this directory are unmodified copies of supplied
-# source files, confirmed by the user as Dor D. Abelman's contributions. This file
-# supplies an explicit, validated entry point and export contracts. Original work
-# by Max Mendez-Lopez and collaborator contributions remain separately preserved
-# in the archive and provenance records. Numeric exports retain unrounded values.
+# Publication analysis integration: 2026-12-06.
 
 publication_require_packages <- function(run_clustered = TRUE) {
   needed <- c("dplyr", "tidyr", "sandwich", if (run_clustered) "clubSandwich")
