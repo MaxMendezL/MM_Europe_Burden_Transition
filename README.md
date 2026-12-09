@@ -23,6 +23,10 @@ See [data sources](docs/data_sources.md) and the [variable dictionary](docs/vari
 
 The repository include the prepared master dataset, country dictionary, comparator data, cleaned GLOBOCAN and ECIS inputs, Nordic duration counts and the source-coverage record. 
 
+The archived study materials accompanying the manuscript are available on Figshare: [Submission archive](https://doi.org/10.6084/m9.figshare.35271046).
+
+This GitHub repository contains the maintained project and subsequent updates.
+
 
 **Software:** R with `dplyr`, `tidyr`, `sandwich` and `clubSandwich`.
 
